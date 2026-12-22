@@ -83,6 +83,13 @@ data class NettioPartnerOffer(
     val scheduledFor: String?,
     val expiresAt: String?
 )
+data class NettioPartnerDocument(
+    val id: String,
+    val documentType: String,
+    val filename: String,
+    val reviewStatus: String,
+    val createdAt: String
+)
 data class NettioPartnerJob(
     val id: String,
     val bookingReference: String,
@@ -474,6 +481,89 @@ object NettioApi {
         return response.optJSONObject("data")?.optString("checkout_url")
             ?.takeIf { !it.isNullOrBlank() }
             ?: throw IOException("The payment provider did not return a checkout address.")
+    }
+
+    suspend fun partnerDocuments(context: Context): List<NettioPartnerDocument> {
+        val response = request(context, "/api/v1/partner/documents")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(NettioPartnerDocument(
+                    id = item.optString("id"),
+                    documentType = item.optString("document_type"),
+                    filename = item.optString("original_filename"),
+                    reviewStatus = item.optString("review_status"),
+                    createdAt = item.optString("created_at")
+                ))
+            }
+        }
+    }
+
+    suspend fun uploadPartnerDocument(
+        context: Context,
+        documentType: String,
+        filename: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): NettioPartnerDocument {
+        if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) {
+            throw IOException("Documents must be smaller than 10 MB.")
+        }
+        if (mimeType !in setOf("application/pdf", "image/jpeg", "image/png", "image/webp")) {
+            throw IOException("Choose a PDF, JPEG, PNG or WebP document.")
+        }
+
+        val prepared = request(
+            context,
+            "/api/v1/partner/documents/upload-url",
+            method = "POST",
+            body = JSONObject()
+                .put("document_type", documentType)
+                .put("filename", filename)
+                .put("mime_type", mimeType)
+                .put("file_size_bytes", bytes.size)
+        )
+        val data = prepared.optJSONObject("data") ?: throw IOException("The secure upload link was missing.")
+        val uploadUrl = data.optString("upload_url")
+        val token = data.optString("upload_token")
+        val url = try { URL(uploadUrl) } catch (_: Exception) { throw IOException("The secure upload link was invalid.") }
+        if (url.protocol != "https:" || !url.host.endsWith(".storage.c-9.eu-central-1.aws.neon.tech")) {
+            throw IOException("The secure upload link used an unexpected storage destination.")
+        }
+
+        withContext(Dispatchers.IO) {
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                doOutput = true
+                setFixedLengthStreamingMode(bytes.size)
+                setRequestProperty("Content-Type", mimeType)
+            }
+            try {
+                connection.outputStream.use { it.write(bytes) }
+                val status = connection.responseCode
+                if (status !in 200..299) throw IOException("Private document upload failed (" + status + ").")
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+        val completed = request(
+            context,
+            "/api/v1/partner/documents/complete",
+            method = "POST",
+            body = JSONObject().put("upload_token", token)
+        )
+        val document = completed.optJSONObject("data") ?: throw IOException("Document review submission was not confirmed.")
+        return NettioPartnerDocument(
+            id = document.optString("id"),
+            documentType = document.optString("document_type"),
+            filename = document.optString("original_filename"),
+            reviewStatus = document.optString("review_status"),
+            createdAt = document.optString("created_at")
+        )
     }
 
     suspend fun partnerProfile(context: Context): NettioPartnerProfile? {
