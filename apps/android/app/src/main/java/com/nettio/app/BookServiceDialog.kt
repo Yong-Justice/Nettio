@@ -67,7 +67,7 @@ fun NettioBookServiceDialog(
     var address by rememberSaveable { mutableStateOf("") }
     var notes by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
-    val provider = "notchpay"
+    var provider by remember { mutableStateOf("notchpay") }
     var paymentReference by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
