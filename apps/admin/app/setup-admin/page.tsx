@@ -1,0 +1,96 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AuthMessage, AuthShell } from "@/components/auth-shell";
+
+const API = process.env.NEXT_PUBLIC_NETTIO_API_URL ?? "";
+type Status = { data?: { setupRequired?: boolean; setupCompleted?: boolean } };
+
+export default function SetupAdminPage() {
+  const router = useRouter();
+  const [status, setStatus] = useState<"checking" | "ready" | "not-issued" | "completed" | "unavailable">("checking");
+  const [token, setToken] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API}/api/v1/admin/bootstrap/status`, { credentials: "include", cache: "no-store" })
+      .then((r) => r.json().then((value) => ({ ok: r.ok, value })))
+      .then(({ ok, value }: { ok: boolean; value: Status }) => {
+        if (!active) return;
+        if (!ok) setStatus("unavailable");
+        else if (value.data?.setupCompleted) setStatus("completed");
+        else setStatus(value.data?.setupRequired ? "ready" : "not-issued");
+      })
+      .catch(() => active && setStatus("unavailable"));
+    return () => { active = false; };
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    if (password.length < 14) { setError("Use a password with at least 14 characters."); return; }
+    if (password !== confirm) { setError("The passwords do not match."); return; }
+    setBusy(true);
+    try {
+      const response = await fetch(`${API}/api/auth/sign-up/email`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "X-Nettio-Access-Token": token.trim() },
+        body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message ?? "Initial administrator setup failed.");
+      router.replace("/security/two-factor");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Initial administrator setup failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      eyebrow="FIRST ADMINISTRATOR"
+      title="Secure the control room."
+      subtitle="This one-time setup creates Nettio's first super administrator. There is no default password and this page does not allow open registration."
+      footer="The setup link is single-use and expires"
+    >
+      {status === "checking" && <AuthMessage kind="info">Checking whether initial setup has been issued…</AuthMessage>}
+      {status === "unavailable" && <AuthMessage>The setup service is temporarily unavailable. Try again later.</AuthMessage>}
+      {status === "completed" && <>
+        <AuthMessage kind="success">Initial administrator setup has already been completed.</AuthMessage>
+        <a className="auth-submit as-link" href="/login">Go to staff sign-in <span>→</span></a>
+      </>}
+      {status === "not-issued" && <>
+        <AuthMessage kind="info">Initial access has not been issued yet. A platform owner must create the one-time setup token first.</AuthMessage>
+        <a className="text-action" href="/login">Return to sign-in</a>
+      </>}
+      {status === "ready" && (
+        <form className="auth-form" onSubmit={submit}>
+          <div className="auth-form-heading"><span>Initial account details</span><small>All fields are required</small></div>
+          {error && <AuthMessage>{error}</AuthMessage>}
+          <label className="field-label" htmlFor="bootstrap-token">One-time setup token</label>
+          <input id="bootstrap-token" className="auth-input" type="password" autoComplete="off" required value={token} onChange={(e) => setToken(e.target.value)} />
+          <label className="field-label" htmlFor="bootstrap-name">Full name</label>
+          <input id="bootstrap-name" className="auth-input" required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="field-label" htmlFor="bootstrap-email">Work email</label>
+          <input id="bootstrap-email" className="auth-input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label className="field-label" htmlFor="bootstrap-password">Create password</label>
+          <input id="bootstrap-password" className="auth-input" type="password" autoComplete="new-password" minLength={14} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <label className="field-label" htmlFor="bootstrap-confirm">Confirm password</label>
+          <input id="bootstrap-confirm" className="auth-input" type="password" autoComplete="new-password" minLength={14} maxLength={128} required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Creating secure account…" : "Create first administrator"} <span>→</span></button>
+          <p className="auth-hint">After account creation, you must register an authenticator app and save your recovery codes before accessing the admin workspace.</p>
+        </form>
+      )}
+    </AuthShell>
+  );
+}
