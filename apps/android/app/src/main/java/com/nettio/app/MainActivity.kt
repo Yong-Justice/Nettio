@@ -179,6 +179,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
     var signedIn by remember { mutableStateOf(NettioApi.hasSavedSession(context)) }
     var showLogin by remember { mutableStateOf(false) }
     var showRegister by remember { mutableStateOf(openRegistrationInitially) }
+    var showPasswordReset by remember { mutableStateOf(false) }
     var showPartnerWorkspace by remember { mutableStateOf(false) }
     var loginIdentifier by rememberSaveable { mutableStateOf("") }
     var loginPassword by rememberSaveable { mutableStateOf("") }
@@ -395,6 +396,10 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                     loginError = ""
                 }
             },
+            onForgotPassword = {
+                showLogin = false
+                showPasswordReset = true
+            },
             onSubmit = {
                 if (loginBusy) return@CustomerLoginDialog
                 loginBusy = true
@@ -416,6 +421,19 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                         loginBusy = false
                     }
                 }
+            }
+        )
+    }
+
+    if (showPasswordReset) {
+        PasswordResetDialog(
+            onDismiss = { showPasswordReset = false },
+            onResetComplete = {
+                showPasswordReset = false
+                loginIdentifier = loginIdentifier.trim()
+                loginPassword = ""
+                showLogin = true
+                loginError = "Your password has been reset. Sign in with your new password."
             }
         )
     }
@@ -696,6 +714,7 @@ private fun CustomerLoginDialog(
     onPasswordChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onRegister: () -> Unit,
+    onForgotPassword: () -> Unit,
     onSubmit: () -> Unit
 ) {
     AlertDialog(
@@ -720,6 +739,9 @@ private fun CustomerLoginDialog(
                     label = { Text("Password") },
                     visualTransformation = PasswordVisualTransformation()
                 )
+                TextButton(onClick = onForgotPassword, contentPadding = PaddingValues(0.dp)) {
+                    Text("Forgot password?", color = Color(0xFF477FC2), fontSize = 11.sp)
+                }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 Text("Phone-based accounts can still sign in with the phone number they registered.", color = Muted, fontSize = 10.sp)
             }
