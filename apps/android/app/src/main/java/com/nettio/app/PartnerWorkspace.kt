@@ -1,5 +1,10 @@
 package com.nettio.app
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,6 +61,7 @@ fun NettioPartnerWorkspace(onBack: () -> Unit) {
     var capabilities by remember { mutableStateOf(emptyList<NettioPartnerCapability>()) }
     var coverage by remember { mutableStateOf(emptyList<NettioPartnerCoverage>()) }
     var availability by remember { mutableStateOf(emptyList<NettioPartnerAvailability>()) }
+    var partnerDocuments by remember { mutableStateOf(emptyList<NettioPartnerDocument>()) }
     var offers by remember { mutableStateOf(emptyList<NettioPartnerOffer>()) }
     var jobs by remember { mutableStateOf(emptyList<NettioPartnerJob>()) }
 
@@ -78,6 +84,7 @@ fun NettioPartnerWorkspace(onBack: () -> Unit) {
     var selectedDay by rememberSaveable { mutableIntStateOf(1) }
     var startTime by rememberSaveable { mutableStateOf("08:00") }
     var endTime by rememberSaveable { mutableStateOf("17:00") }
+    var selectedDocumentType by rememberSaveable { mutableStateOf("national_id") }
 
     fun refreshData() {
         refreshKey++
@@ -96,6 +103,7 @@ fun NettioPartnerWorkspace(onBack: () -> Unit) {
                 capabilities = NettioApi.partnerCapabilities(context)
                 coverage = NettioApi.partnerCoverage(context)
                 availability = NettioApi.partnerAvailability(context)
+                partnerDocuments = NettioApi.partnerDocuments(context)
                 jobs = if (profile?.verificationStatus == "verified") NettioApi.partnerJobs(context) else emptyList()
                 offers = if (profile?.verificationStatus == "verified" &&
                     profile?.operatingStatus == "active" && profile?.acceptingJobs == true
@@ -127,6 +135,51 @@ fun NettioPartnerWorkspace(onBack: () -> Unit) {
             error = cause.message ?: "The partner update could not be saved."
         } finally {
             busy = false
+        }
+    }
+
+    val documentTypes = listOf(
+        "national_id" to "National identity card",
+        "business_registration" to "Business registration",
+        "tax_document" to "Tax document",
+        "ni u" to "NIU certificate",
+        "insurance" to "Insurance",
+        "waste_authorisation" to "Waste authorisation",
+        "disposal_agreement" to "Disposal agreement",
+        "equipment_proof" to "Equipment ownership or rental proof",
+        "other" to "Other supporting document"
+    )
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                perform("Document uploaded and submitted for Nettio review.") {
+                    val mime = context.contentResolver.getType(uri)
+                        ?: throw IllegalStateException("The selected file type could not be identified.")
+                    val filename = withContext(Dispatchers.IO) {
+                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else "supporting-document"
+                        } ?: "supporting-document"
+                    }
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > 10 * 1024 * 1024) throw IllegalStateException("Choose a document smaller than 10 MB.")
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        } ?: throw IllegalStateException("The selected file could not be opened.")
+                    }
+                    NettioApi.uploadPartnerDocument(context, selectedDocumentType, filename, mime, bytes)
+                }
+            }
         }
     }
 
@@ -222,6 +275,38 @@ fun NettioPartnerWorkspace(onBack: () -> Unit) {
                         },
                         color = PartnerMuted, fontSize = 11.sp, lineHeight = 16.sp
                     )
+                }
+            }
+
+            item {
+                PartnerSection("Verification documents", "Upload clear, current documents. Nettio staff review them before your provider profile can be activated.")
+            }
+            item {
+                PartnerPanel {
+                    PartnerDropdown(
+                        value = documentTypes.firstOrNull { it.first == selectedDocumentType }?.second ?: "National identity card",
+                        options = documentTypes.map { it.second },
+                        onSelected = { label -> selectedDocumentType = documentTypes.firstOrNull { it.second == label }?.first ?: "other" }
+                    )
+                    Button(
+                        onClick = { documentPicker.launch(arrayOf("application/pdf","image/jpeg","image/png","image/webp")) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (busy) "Uploading…" else "Choose and upload document") }
+                    if (partnerDocuments.isEmpty()) {
+                        PartnerSmallNote("No documents have been submitted yet.")
+                    } else {
+                        partnerDocuments.forEach { document ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(document.filename.ifBlank { document.documentType.replace('_',' ') }, color = PartnerInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(document.documentType.replace('_',' '), color = PartnerMuted, fontSize = 10.sp)
+                                }
+                                PartnerStateTag(document.reviewStatus)
+                            }
+                        }
+                    }
+                    PartnerSmallNote("Uploads are stored privately. Only authorised Nettio reviewers can open them using a short-lived secure link.")
                 }
             }
 
