@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                 outline = Color(0xFFE3E8E3)
             )
             MaterialTheme(colorScheme = scheme) {
-                var showIntro by rememberSaveable { mutableStateOf(!prefs.getBoolean("seen", false)) }
+                var showIntro by rememberSaveable { mutableStateOf(!prefs.getBoolean("seen_v2", false)) }
                 var splash by rememberSaveable { mutableStateOf(true) }
                 var openRegistrationAfterOnboarding by rememberSaveable { mutableStateOf(false) }
                 Surface(Modifier.fillMaxSize(), color = Canvas) {
@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                         NettioWelcome { selectedServices, selectedCity, customerType, serviceFrequency, createAccount ->
                             prefs.edit()
                                 .putBoolean("seen", true)
+                                .putBoolean("seen_v2", true)
                                 .putString("preferred_services", selectedServices.joinToString("|"))
                                 .putString("preferred_city", selectedCity)
                                 .putString("customer_type", customerType)
