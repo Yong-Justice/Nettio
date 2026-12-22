@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/staff-security";
 import { createPrivateDownloadUrl } from "@/lib/private-storage";
-import { corsPreflight, getServerPool, jsonError, withCors } from "@/lib/server-db";
+import { auditEvent, corsPreflight, getServerPool, jsonError, withCors } from "@/lib/server-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +18,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (result.rowCount !== 1) return withCors(request, jsonError("Partner document was not found.", 404, "DOCUMENT_NOT_FOUND"));
   try {
     const url = await createPrivateDownloadUrl(result.rows[0].storage_key, 120);
+    await auditEvent({
+      actorId: context.staff.userId,
+      actorRole: context.staff.role,
+      action: "partner.document.accessed",
+      resourceType: "partner_document",
+      resourceId: documentId,
+      requestId: request.headers.get("x-request-id"),
+      metadata: { partner_id: id }
+    });
     return withCors(request, Response.json({
       data: {
         url,
