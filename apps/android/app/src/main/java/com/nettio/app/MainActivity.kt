@@ -206,6 +206,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
     var showReportDialog by remember { mutableStateOf(false) }
     var reportBusy by remember { mutableStateOf(false) }
     var reportError by remember { mutableStateOf("") }
+    var reportAfterLogin by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
 
     var bookings by remember { mutableStateOf(emptyList<NettioBooking>()) }
@@ -265,7 +266,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
         }
     }
 
-    LaunchedEffect(selectedTab, mapReloadKey) {
+    LaunchedEffect(selectedTab, mapReloadKey, signedIn) {
         if (selectedTab == 3) {
             mapLoading = true
             mapError = ""
@@ -337,7 +338,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                     signedIn = signedIn,
                     onRefresh = { mapReloadKey++ },
                     onReport = { showReportDialog = true },
-                    onSignIn = { showLogin = true }
+                    onSignIn = { reportAfterLogin = true; showLogin = true }
                 )
                 else -> if (signedIn && showPartnerWorkspace) {
                     NettioPartnerWorkspace(onBack = { showPartnerWorkspace = false })
@@ -388,7 +389,12 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
             error = loginError,
             onIdentifierChange = { loginIdentifier = it; loginError = "" },
             onPasswordChange = { loginPassword = it; loginError = "" },
-            onDismiss = { if (!loginBusy) showLogin = false },
+            onDismiss = {
+                if (!loginBusy) {
+                    showLogin = false
+                    reportAfterLogin = false
+                }
+            },
             onRegister = {
                 if (!loginBusy) {
                     showLogin = false
@@ -414,7 +420,10 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                         signedIn = true
                         showLogin = false
                         loginPassword = ""
-                        if (bookingCategory == null) selectedTab = 2
+                        if (reportAfterLogin) {
+                            showReportDialog = true
+                            reportAfterLogin = false
+                        }
                     } catch (error: Exception) {
                         loginError = error.message ?: "Sign-in failed. Check your details and try again."
                     } finally {
@@ -449,7 +458,10 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                 signedIn = true
                 showRegister = false
                 loginPassword = ""
-                if (bookingCategory == null) selectedTab = 0
+                if (reportAfterLogin) {
+                    showReportDialog = true
+                    reportAfterLogin = false
+                }
             }
         )
     }
