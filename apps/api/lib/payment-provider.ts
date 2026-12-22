@@ -79,39 +79,14 @@ export async function createProviderCheckout(input: CheckoutInput): Promise<Chec
     const data = object(body.data);
     const url = secureCheckoutUrl(data.authorization_url ?? body.authorization_url, "notchpay");
     const transaction = object(data.transaction ?? body.transaction);
-    const transactionId = typeof transaction.id === "string" ? transaction.id : null;
+    const transactionId = typeof transaction.reference === "string" ? transaction.reference : typeof transaction.id === "string" ? transaction.id : null;
     return { checkoutUrl: url, providerTransactionId: transactionId };
   }
 
-  const key = process.env.SASPAY_API_KEY;
-  if (!key) throw new Error("SASPAY_API_KEY is not configured.");
-  const configuredBase = process.env.SASPAY_API_BASE_URL;
-  if (!configuredBase) throw new Error("SASPAY_API_BASE_URL must be configured from the merchant's official integration instructions.");
-  let baseUrl: URL;
-  try { baseUrl = new URL(configuredBase); } catch { throw new Error("SASPAY_API_BASE_URL must be a valid HTTPS URL."); }
-  if (baseUrl.protocol !== "https:" || !(baseUrl.hostname === "api.saspay.me" || baseUrl.hostname.endsWith(".saspay.me"))) {
-    throw new Error("SASPAY_API_BASE_URL must be the verified HTTPS SasPay API host.");
-  }
-  let base = baseUrl.toString();
-  while (base.endsWith("/")) base = base.slice(0, -1);
-  const body = await providerRequest(base + "/checkout-sessions/", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      amount: input.amountXaf.toFixed(2),
-      currency: "XAF",
-      description: input.resourceDescription.slice(0, 240),
-      customer_email: input.customerEmail,
-      customer_name: input.customerName,
-      customer_phone: input.customerPhone,
-      return_url: returnUrl,
-      metadata: { nettio_payment_reference: input.reference }
-    })
-  });
-  const data = object(body.data ?? body);
-  const url = secureCheckoutUrl(data.checkout_url, "saspay");
-  const transactionId = typeof data.id === "string" ? data.id : null;
-  return { checkoutUrl: url, providerTransactionId: transactionId };
+  // SasPay confirms Cameroon coverage publicly, but its public pages do not disclose
+  // the authenticated checkout, status lookup or webhook contract. Never guess money APIs.
+  throw new Error("SASPAY_MERCHANT_API_SPEC_REQUIRED: obtain the authenticated Cameroon API and webhook specification from SasPay.");
+
 }
 
 export function verifyHmacSha256(rawBody: string, signature: string, secret: string): boolean {
