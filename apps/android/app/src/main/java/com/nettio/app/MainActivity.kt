@@ -192,6 +192,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
     var notificationsEnabled by rememberSaveable { mutableStateOf(appPrefs.getBoolean("notifications_enabled", true)) }
 
     var mapReports by remember { mutableStateOf(emptyList<NettioEnvironmentReport>()) }
+    var myMapReports by remember { mutableStateOf(emptyList<NettioEnvironmentReport>()) }
     var mapLoading by remember { mutableStateOf(false) }
     var mapError by remember { mutableStateOf("") }
     var mapReloadKey by remember { mutableIntStateOf(0) }
@@ -263,6 +264,9 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
             mapError = ""
             try {
                 mapReports = NettioApi.communityMapReports(context)
+                myMapReports = if (signedIn) {
+                    try { NettioApi.myEnvironmentReports(context) } catch (_: Exception) { emptyList() }
+                } else emptyList()
             } catch (error: Exception) {
                 mapError = error.message ?: "The Green Map could not be loaded. Check your connection and retry."
             } finally {
@@ -315,6 +319,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                 }
                 3 -> GreenMapScreen(
                     reports = mapReports,
+                    myReports = myMapReports,
                     loading = mapLoading,
                     error = mapError,
                     city = if (customerCity.isNotBlank()) customerCity else serviceArea,
@@ -457,15 +462,16 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
 
     if (showReportDialog) {
         EnvironmentReportDialog(
+            city = if (customerCity.isNotBlank()) customerCity else serviceArea,
             busy = reportBusy,
             error = reportError,
             onDismiss = { if (!reportBusy) showReportDialog = false },
-            onSubmit = { type, title, description, address ->
+            onSubmit = { type, title, description, address, latitude, longitude ->
                 reportBusy = true
                 reportError = ""
                 scope.launch {
                     try {
-                        NettioApi.submitEnvironmentReport(context, type, title, description, address, null, null)
+                        NettioApi.submitEnvironmentReport(context, type, title, description, address, latitude, longitude)
                         showReportDialog = false
                         mapReloadKey++
                     } catch (error: Exception) {
