@@ -1,1 +1,12 @@
-<resources><style name="App" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/forest</item></style><color name="forest">#105D3D</color></resources>
+<resources>
+    <color name="forest">#126447</color>
+    <color name="cream">#F7F8F5</color>
+
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/cream</item>
+        <item name="android:statusBarColor">@color/cream</item>
+        <item name="android:navigationBarColor">@color/cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
