@@ -52,6 +52,16 @@ export async function inspectPrivateObject(key: string): Promise<HeadObjectComma
   return client().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
 }
 
+export async function readPrivateObjectPrefix(key: string, bytes = 16): Promise<Buffer> {
+  const result = await client().send(new GetObjectCommand({
+    Bucket: BUCKET,
+    Key: key,
+    Range: "bytes=0-" + Math.max(0, Math.min(bytes, 64) - 1)
+  }));
+  if (!result.Body) throw new Error("The uploaded document has no readable body.");
+  return Buffer.from(await result.Body.transformToByteArray());
+}
+
 export async function createPrivateDownloadUrl(key: string, expiresIn = 120): Promise<string> {
   const command = new HeadObjectCommand({ Bucket: BUCKET, Key: key });
   // Validate object exists before issuing a short-lived download URL.
