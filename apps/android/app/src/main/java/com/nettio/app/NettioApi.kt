@@ -463,6 +463,42 @@ object NettioApi {
         )
     }
 
+    suspend fun requestPasswordResetOtp(context: Context, email: String) {
+        request(
+            context,
+            "/api/v1/customer/auth/otp/request",
+            method = "POST",
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "password_reset"),
+            authenticated = false
+        )
+    }
+
+    suspend fun verifyPasswordResetOtp(context: Context, email: String, code: String): String {
+        val response = request(
+            context,
+            "/api/v1/customer/auth/otp/verify",
+            method = "POST",
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "password_reset").put("code", code.trim()),
+            authenticated = false
+        )
+        return response.optJSONObject("data")?.optString("verificationToken")
+            ?.takeIf { !it.isNullOrBlank() }
+            ?: throw IOException("The verification response did not contain a token.")
+    }
+
+    suspend fun resetCustomerPassword(context: Context, email: String, password: String, verificationToken: String) {
+        request(
+            context,
+            "/api/v1/customer/auth/password-reset",
+            method = "POST",
+            body = JSONObject()
+                .put("email", email.trim().lowercase())
+                .put("password", password)
+                .put("verification_token", verificationToken),
+            authenticated = false
+        )
+    }
+
     suspend fun customerProfile(context: Context): NettioCustomer {
         val response = request(context, "/api/v1/customer/me")
         val customer = response.optJSONObject("data")
