@@ -41,6 +41,60 @@ data class NettioNotification(
     val isRead: Boolean
 )
 
+data class NettioPartnerProfile(
+    val id: String,
+    val displayName: String,
+    val partnerType: String,
+    val verificationStatus: String,
+    val operatingStatus: String,
+    val acceptingJobs: Boolean,
+    val serviceCapacity: Int,
+    val activeJobs: Int,
+    val completedJobs: Int
+)
+data class NettioPartnerCapability(
+    val id: String,
+    val serviceId: String,
+    val serviceName: String,
+    val pricingMode: String,
+    val basePriceXaf: Int?,
+    val enabled: Boolean
+)
+data class NettioPartnerCoverage(
+    val id: String,
+    val areaId: String,
+    val city: String,
+    val neighborhood: String,
+    val radiusKm: Double,
+    val enabled: Boolean
+)
+data class NettioPartnerAvailability(
+    val id: String,
+    val weekday: Int,
+    val startsAt: String,
+    val endsAt: String,
+    val enabled: Boolean
+)
+data class NettioPartnerOffer(
+    val offerId: String,
+    val serviceName: String,
+    val bookingReference: String,
+    val address: String,
+    val scheduledFor: String?,
+    val expiresAt: String?
+)
+data class NettioPartnerJob(
+    val id: String,
+    val bookingReference: String,
+    val serviceName: String,
+    val status: String,
+    val address: String,
+    val customerName: String,
+    val customerPhone: String,
+    val city: String,
+    val neighborhood: String
+)
+
 private object NettioSessionVault {
     private const val PREFS = "nettio_secure_session"
     private const val KEY_ALIAS = "nettio_customer_session_aes_v1"
@@ -420,6 +474,193 @@ object NettioApi {
         return response.optJSONObject("data")?.optString("checkout_url")
             ?.takeIf { !it.isNullOrBlank() }
             ?: throw IOException("The payment provider did not return a checkout address.")
+    }
+
+    suspend fun partnerProfile(context: Context): NettioPartnerProfile? {
+        val response = request(context, "/api/v1/partner/profile")
+        val item = response.optJSONObject("data") ?: return null
+        return NettioPartnerProfile(
+            id = item.optString("id"),
+            displayName = item.optString("display_name"),
+            partnerType = item.optString("partner_type"),
+            verificationStatus = item.optString("verification_status"),
+            operatingStatus = item.optString("operating_status"),
+            acceptingJobs = item.optBoolean("accepting_jobs"),
+            serviceCapacity = item.optInt("service_capacity", 1),
+            activeJobs = item.optInt("active_jobs"),
+            completedJobs = item.optInt("completed_jobs")
+        )
+    }
+
+    suspend fun createPartnerProfile(
+        context: Context,
+        displayName: String,
+        legalName: String,
+        partnerType: String,
+        email: String
+    ): NettioPartnerProfile {
+        val response = request(
+            context,
+            "/api/v1/partner/profile",
+            method = "POST",
+            body = JSONObject()
+                .put("display_name", displayName.trim())
+                .put("legal_name", legalName.trim())
+                .put("partner_type", partnerType)
+                .put("email", email.trim())
+        )
+        val item = response.optJSONObject("data") ?: throw IOException("Partner profile response was missing.")
+        return NettioPartnerProfile(
+            id = item.optString("id"),
+            displayName = item.optString("display_name"),
+            partnerType = item.optString("partner_type"),
+            verificationStatus = item.optString("verification_status"),
+            operatingStatus = item.optString("operating_status"),
+            acceptingJobs = item.optBoolean("accepting_jobs"),
+            serviceCapacity = 1,
+            activeJobs = 0,
+            completedJobs = 0
+        )
+    }
+
+    suspend fun partnerCapabilities(context: Context): List<NettioPartnerCapability> {
+        val response = request(context, "/api/v1/partner/capabilities")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(NettioPartnerCapability(
+                    id = item.optString("id"),
+                    serviceId = item.optString("service_id"),
+                    serviceName = item.optString("name_en"),
+                    pricingMode = item.optString("pricing_mode"),
+                    basePriceXaf = if (item.isNull("partner_base_price_xaf")) null else item.optInt("partner_base_price_xaf"),
+                    enabled = item.optBoolean("enabled")
+                ))
+            }
+        }
+    }
+
+    suspend fun setPartnerCapability(context: Context, serviceId: String, pricingMode: String, basePriceXaf: Int?) {
+        val body = JSONObject()
+            .put("service_id", serviceId)
+            .put("pricing_mode", pricingMode)
+            .put("partner_base_price_xaf", basePriceXaf ?: JSONObject.NULL)
+        request(context, "/api/v1/partner/capabilities", method = "POST", body = body)
+    }
+
+    suspend fun partnerCoverage(context: Context): List<NettioPartnerCoverage> {
+        val response = request(context, "/api/v1/partner/coverage")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(NettioPartnerCoverage(
+                    id = item.optString("id"),
+                    areaId = item.optString("area_id"),
+                    city = item.optString("city"),
+                    neighborhood = item.optString("neighborhood"),
+                    radiusKm = item.optDouble("radius_km"),
+                    enabled = item.optBoolean("enabled")
+                ))
+            }
+        }
+    }
+
+    suspend fun addPartnerCoverage(context: Context, areaId: String, radiusKm: Double) {
+        request(
+            context,
+            "/api/v1/partner/coverage",
+            method = "POST",
+            body = JSONObject().put("area_id", areaId).put("radius_km", radiusKm).put("priority", 100)
+        )
+    }
+
+    suspend fun partnerAvailability(context: Context): List<NettioPartnerAvailability> {
+        val response = request(context, "/api/v1/partner/availability")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(NettioPartnerAvailability(
+                    id = item.optString("id"),
+                    weekday = item.optInt("weekday"),
+                    startsAt = item.optString("starts_at").take(5),
+                    endsAt = item.optString("ends_at").take(5),
+                    enabled = item.optBoolean("enabled")
+                ))
+            }
+        }
+    }
+
+    suspend fun addPartnerAvailability(context: Context, weekday: Int, startsAt: String, endsAt: String) {
+        request(
+            context,
+            "/api/v1/partner/availability",
+            method = "POST",
+            body = JSONObject().put("weekday", weekday).put("starts_at", startsAt).put("ends_at", endsAt)
+        )
+    }
+
+    suspend fun deletePartnerAvailability(context: Context, id: String) {
+        request(context, "/api/v1/partner/availability", method = "DELETE", body = JSONObject().put("id", id))
+    }
+
+    suspend fun partnerOffers(context: Context): List<NettioPartnerOffer> {
+        val response = request(context, "/api/v1/partner/offers")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(NettioPartnerOffer(
+                    offerId = item.optString("offer_id"),
+                    serviceName = item.optString("service_name"),
+                    bookingReference = item.optString("booking_reference"),
+                    address = item.optString("address_text"),
+                    scheduledFor = item.optString("scheduled_for").takeIf { it.isNotBlank() && it != "null" },
+                    expiresAt = item.optString("expires_at").takeIf { it.isNotBlank() && it != "null" }
+                ))
+            }
+        }
+    }
+
+    suspend fun respondToPartnerOffer(context: Context, offerId: String, action: String) {
+        request(
+            context,
+            "/api/v1/partner/offers/" + offerId + "/respond",
+            method = "POST",
+            body = JSONObject().put("action", action)
+        )
+    }
+
+    suspend fun partnerJobs(context: Context): List<NettioPartnerJob> {
+        val response = request(context, "/api/v1/partner/jobs")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(NettioPartnerJob(
+                    id = item.optString("id"),
+                    bookingReference = item.optString("booking_reference"),
+                    serviceName = item.optString("service_name_en"),
+                    status = item.optString("status"),
+                    address = item.optString("address_text"),
+                    customerName = item.optString("customer_name"),
+                    customerPhone = item.optString("customer_phone"),
+                    city = item.optString("city"),
+                    neighborhood = item.optString("neighborhood")
+                ))
+            }
+        }
+    }
+
+    suspend fun updatePartnerJob(context: Context, orderId: String, status: String) {
+        request(
+            context,
+            "/api/v1/partner/orders/" + orderId + "/status",
+            method = "POST",
+            body = JSONObject().put("status", status)
+        )
     }
 
     suspend fun logout(context: Context) {
