@@ -25,6 +25,7 @@ async function tokenGatedSignUp(request: Request): Promise<Response> {
 
   const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
   const client = await getServerPool().connect();
+  let createdAuthUserId: string | null = null;
   try {
     await client.query("begin");
     const result = await client.query(
@@ -73,7 +74,8 @@ async function tokenGatedSignUp(request: Request): Promise<Response> {
       return withCors(request, jsonError("The account could not be linked to this access link.", 500, "STAFF_LINK_FAILED"));
     }
 
-    const userId = created.rows[0].id;
+    const userId = created.rows[0].id as string;
+    createdAuthUserId = userId;
     const staffRole = access.purpose === "bootstrap" ? "super_admin" : access.role;
     await client.query(
       'update nettio_auth."user" set "emailVerified"=true, role=$2 where id=$1',
@@ -101,6 +103,20 @@ async function tokenGatedSignUp(request: Request): Promise<Response> {
     return withCors(request, response);
   } catch {
     await client.query("rollback").catch(() => undefined);
+    // Better Auth writes through its own pooled connection. If linking the newly
+    // created identity to the locked invitation fails, compensate by removing
+    // only that identity when it has no staff membership.
+    if (createdAuthUserId) {
+      await getServerPool().query(
+        `delete from nettio_auth."user" u
+          where u.id=$1
+            and not exists (
+              select 1 from nettio_auth.staff_members sm
+               where sm.auth_user_id=u.id
+            )`,
+        [createdAuthUserId]
+      ).catch(() => undefined);
+    }
     return withCors(request, jsonError("Account registration could not be completed. The access link was not consumed.", 500, "REGISTRATION_FAILED"));
   } finally {
     client.release();
