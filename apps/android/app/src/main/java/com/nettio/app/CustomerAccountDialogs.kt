@@ -111,43 +111,27 @@ fun SupportTicketDialog(
 
 @Composable
 fun AppPreferencesDialog(
-    language: String,
     notificationsEnabled: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, Boolean) -> Unit
+    onSave: (Boolean) -> Unit
 ) {
-    var selectedLanguage by remember(language) { mutableStateOf(language) }
     var enabled by remember(notificationsEnabled) { mutableStateOf(notificationsEnabled) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("App preferences", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text("Language", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("en" to "English", "fr" to "Français").forEach { (code, label) ->
-                        val active = selectedLanguage == code
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            onClick = { selectedLanguage = code },
-                            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(label, Modifier.padding(12.dp), color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                HorizontalDivider()
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Service notifications", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Booking and payment updates", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Show the updates shortcut", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Show or hide the notifications button on Home.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
+                Text("Nettio currently uses English for the customer app.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
             }
         },
-        confirmButton = { Button(onClick = { onSave(selectedLanguage, enabled) }) { Text("Save preferences") } },
+        confirmButton = { Button(onClick = { onSave(enabled) }) { Text("Save preferences") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         shape = RoundedCornerShape(22.dp)
     )
