@@ -1,12 +1,25 @@
-# Nettio 0.1: Android preview (browser-only steps)
-1. Extract the ZIP on a computer.
-2. On github.com: **+** > **New repository** > name `nettio` > Private > **Create repository**.
-3. Click **uploading an existing file**, drag in the `apps` folder and the other files, then **Commit changes**.
-4. **Add file** > **Create new file** > name it `.github/workflows/android.yml` > paste everything from `workflow-copy.txt` > **Commit changes**. Skip if that file already uploaded.
-5. Open **Actions** > **Build APK** > wait for the green tick > **Artifacts** > **Nettio-APK**.
-6. Unzip it, send the APK to your phone, tap it and allow installation.
+# Nettio Android — v0.1 preview
 
-If you get a red cross, open the failed step and send Claude the error text.
+Nettio is a partner-led services marketplace concept for cleaning, laundry, waste collection, equipment rental, supplies and business contracts.
 
-## Not built yet
-Neon database, API, admin website, sign-up and roles, booking, pricing, payments (NotchPay, Saspay), reports, notifications, French.
+## Android app
+The Android project is in `apps/android`.
+
+### Current interface
+- Warm white and soft-neutral app surfaces.
+- Green as the primary brand accent, balanced with blue, lilac, coral, amber and teal service colors.
+- Floating rounded bottom navigation.
+- A clearer home dashboard, service discovery and search.
+- Service detail previews and more useful empty states.
+- The layout is designed for a small Android screen.
+
+## Build the APK
+GitHub Actions starts automatically after a push to `main`.
+
+1. Open the **Actions** tab.
+2. Select the latest **Build APK** run.
+3. When it succeeds, open the run's **Artifacts** section.
+4. Download `Nettio-APK` and extract the APK.
+
+## Prototype status
+This is still a UI preview. Provider availability, live prices, online booking, accounts, payments, notifications and the API/database are not connected yet. The interface makes those boundaries clear rather than pretending that a booking has been placed.
