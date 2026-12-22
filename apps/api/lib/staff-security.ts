@@ -54,7 +54,7 @@ export async function requireStaff(request: Request, permission?: string): Promi
 > {
   const context = await getStaffContext(request);
   if (!context.ok) return context;
-  if (!context.staff.twoFactorEnabled) {
+  if (!context.staff.twoFactorEnabled || context.staff.mustEnroll2FA) {
     return { ok: false, response: jsonError("Set up authenticator-app two-factor security before using the operations console.", 428, "TWO_FACTOR_SETUP_REQUIRED") };
   }
   if (permission && !context.staff.permissions.includes(permission)) {
