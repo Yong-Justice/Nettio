@@ -25,6 +25,7 @@ import org.json.JSONObject
 @Composable
 fun GreenMapScreen(
     reports: List<NettioEnvironmentReport>,
+    myReports: List<NettioEnvironmentReport>,
     loading: Boolean,
     error: String,
     city: String,
@@ -77,6 +78,28 @@ fun GreenMapScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176C54))
             ) {
                 Text("＋  Report an environmental issue", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (signedIn) {
+            item {
+                Text("Your submissions", color = Color(0xFF20312A), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            if (myReports.isEmpty()) {
+                item {
+                    Text("Your reports will appear here with their review status.", color = Color(0xFF718078), fontSize = 11.sp)
+                }
+            }
+            items(myReports.take(30), key = { "mine-${it.id}" }) { report ->
+                Surface(color = Color.White, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(report.title, Modifier.weight(1f), color = Color(0xFF20312A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            StatusPill(report.status)
+                        }
+                        Text(reportTypeLabel(report.reportType), color = Color(0xFF718078), fontSize = 10.sp)
+                        if (report.address.isNotBlank()) Text("📍 ${report.address}", color = Color(0xFF718078), fontSize = 10.sp)
+                    }
+                }
             }
         }
         item {
@@ -135,6 +158,8 @@ private fun StatTile(label: String, value: String, background: Color, accent: Co
 @Composable
 private fun StatusPill(status: String) {
     val (label, color, bg) = when (status) {
+        "submitted" -> Triple("Submitted", Color(0xFF6D7580), Color(0xFFF0F2F4))
+        "under_review" -> Triple("Under review", Color(0xFF6D7580), Color(0xFFF0F2F4))
         "resolved" -> Triple("Resolved", Color(0xFF1F785C), Color(0xFFE6F3EE))
         "referred" -> Triple("Referred", Color(0xFF477FC2), Color(0xFFE9F0FA))
         "campaign" -> Triple("Campaign", Color(0xFF9A6D2C), Color(0xFFFAF0E2))
@@ -200,9 +225,10 @@ private fun GreenMapWebView(
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
         const reports=JSON.parse(decodeURIComponent(escape(atob('$encoded'))));
         const bounds=[];
+        const escapeHtml=(value)=>String(value||'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         reports.forEach(r=>{
           const marker=L.circleMarker([r.lat,r.lng],{radius:8,color:'#ffffff',weight:2,fillColor:r.status==='resolved'?'#278568':'#d18b3d',fillOpacity:0.95}).addTo(map);
-          marker.bindPopup('<b>'+String(r.title||'Community report').replace(/[<>]/g,'')+'</b><br>'+String(r.type||'').replace(/[<>]/g,'')+'<br>'+String(r.address||'').replace(/[<>]/g,''));
+          marker.bindPopup('<b>'+escapeHtml(r.title||'Community report')+'</b><br>'+escapeHtml(r.type||'')+'<br>'+escapeHtml(r.address||''));
           bounds.push([r.lat,r.lng]);
         });
         if(bounds.length>1)map.fitBounds(bounds,{padding:[24,24],maxZoom:14});
@@ -230,15 +256,18 @@ private fun GreenMapWebView(
 
 @Composable
 fun EnvironmentReportDialog(
+    city: String,
     busy: Boolean,
     error: String,
     onDismiss: () -> Unit,
-    onSubmit: (String, String, String, String) -> Unit
+    onSubmit: (String, String, String, String, Double?, Double?) -> Unit
 ) {
     var type by remember { mutableStateOf("illegal_dumping") }
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
+    var latitude by remember { mutableStateOf<Double?>(null) }
+    var longitude by remember { mutableStateOf<Double?>(null) }
     val types = listOf(
         "illegal_dumping" to "Illegal dumping",
         "overflowing_bin" to "Overflowing bin",
@@ -272,12 +301,22 @@ fun EnvironmentReportDialog(
                 OutlinedTextField(title, { title = it.take(160) }, modifier = Modifier.fillMaxWidth(), label = { Text("Short title") }, singleLine = true)
                 OutlinedTextField(description, { description = it.take(3000) }, modifier = Modifier.fillMaxWidth(), label = { Text("What happened? (optional)") }, minLines = 2)
                 OutlinedTextField(address, { address = it.take(500) }, modifier = Modifier.fillMaxWidth(), label = { Text("City, neighbourhood and address") }, minLines = 2)
+                Text("Tap the map to place an approximate pin for the report.", color = Color(0xFF718078), fontSize = 10.sp)
+                GreenMapLocationPicker(
+                    city = city,
+                    latitude = latitude,
+                    longitude = longitude,
+                    onLocationSelected = { lat, lng -> latitude = lat; longitude = lng }
+                )
+                if (latitude != null && longitude != null) {
+                    Text("Pinned: %.5f, %.5f".format(latitude, longitude), color = Color(0xFF25856B), fontSize = 10.sp)
+                }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(type, title.trim(), description.trim(), address.trim()) },
+                onClick = { onSubmit(type, title.trim(), description.trim(), address.trim(), latitude, longitude) },
                 enabled = !busy && title.trim().length >= 4 && address.trim().isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176C54))
             ) {
@@ -287,5 +326,69 @@ fun EnvironmentReportDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
         shape = RoundedCornerShape(22.dp)
+    )
+}
+
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun GreenMapLocationPicker(
+    city: String,
+    latitude: Double?,
+    longitude: Double?,
+    onLocationSelected: (Double, Double) -> Unit
+) {
+    val callback = rememberUpdatedState(onLocationSelected)
+    val center = when (city.lowercase()) {
+        "yaoundé", "yaounde" -> "3.8667,11.5167"
+        "bafoussam" -> "5.4781,10.4175"
+        "bamenda" -> "5.9597,10.1453"
+        "limbe" -> "4.0236,9.2067"
+        "kribi" -> "2.9400,9.9100"
+        "garoua" -> "9.3014,13.3977"
+        "bertoua" -> "4.5773,13.6846"
+        else -> "4.0511,9.7679"
+    }
+    val html = remember(center) {
+        """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+        <style>html,body,#map{height:100%;width:100%;margin:0;background:#eaf0ed}</style>
+        </head><body><div id="map"></div>
+        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+        <script>
+          const map=L.map('map',{zoomControl:false}).setView([$center],13);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+          let pin=null;
+          map.on('click',e=>{
+            if(pin)map.removeLayer(pin);
+            pin=L.marker(e.latlng).addTo(map).bindPopup('Report location').openPopup();
+            if(window.AndroidBridge)window.AndroidBridge.onPicked(e.latlng.lat,e.latlng.lng);
+          });
+        </script></body></html>
+        """.trimIndent()
+    }
+    AndroidView(
+        modifier = Modifier.fillMaxWidth().height(185.dp),
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface
+                    fun onPicked(lat: Double, lng: Double) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            callback.value(lat, lng)
+                        }
+                    }
+                }, "AndroidBridge")
+                webViewClient = WebViewClient()
+                loadDataWithBaseURL("https://nettio.local/", html, "text/html", "UTF-8", null)
+            }
+        },
+        update = { /* The map is interactive; do not reload while a user is choosing a pin. */ }
     )
 }
