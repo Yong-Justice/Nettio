@@ -14,9 +14,11 @@ const sections:Record<string,{permission:string;sql:string}>={
  laundry:{permission:"laundry.view",sql:`select id,intake_code,item_count,weight_kg,custody_state,received_at,completed_at,created_at from public.laundry_intakes order by created_at desc limit 250`},
  rentals:{permission:"rentals.view",sql:`select id,partner_id,equipment_name,equipment_category,condition_status,rental_price_xaf,deposit_xaf,created_at from public.equipment_assets order by created_at desc limit 250`},
  products:{permission:"products.view",sql:`select id,sku,name_en,name_fr,category,nettio_retail_price_xaf,is_published,created_at from public.catalog_products order by created_at desc limit 250`},
- payments:{permission:"payments.view",sql:`select id,order_id,provider,amount_xaf,currency,status,created_at from public.payments order by created_at desc limit 250`},
+ payments:{permission:"payments.view",sql:`select id,order_id,provider,reference,amount_xaf,status from public.payments order by id desc limit 250`},
+ customers:{permission:"customers.view",sql:`select id,full_name,phone,created_at from public.users order by created_at desc limit 250`},
  staff:{permission:"staff.view",sql:`select auth_user_id,email,display_name,role,status,must_enroll_2fa,last_login_at,created_at from nettio_auth.staff_members order by created_at desc`},
- audit:{permission:"audit.view",sql:`select id,actor_auth_user_id,actor_role,action,resource_type,resource_id,outcome,created_at from nettio_auth.staff_audit_events order by created_at desc limit 250`}
+ audit:{permission:"audit.view",sql:`select id,actor_auth_user_id,actor_role,action,resource_type,resource_id,outcome,created_at from nettio_auth.staff_audit_events order by created_at desc limit 250`},
+ dispatch_policies:{permission:"dispatch.view",sql:`select p.id,p.first_offer_radius_km,p.max_radius_km,p.offer_timeout_seconds,p.max_offer_rounds,p.escalation_radius_step_km,p.eta_buffer_minutes,p.auto_dispatch_enabled,s.name_en as service_name,a.city,a.neighborhood,p.updated_at from public.dispatch_policies p left join public.services s on s.id=p.service_id left join public.service_areas a on a.id=p.area_id order by a.city,a.neighborhood,s.sort_order,s.name_en`}
 };
 export async function GET(request:Request){
  const section=new URL(request.url).searchParams.get("section")??"",entry=sections[section];
