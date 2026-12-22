@@ -210,8 +210,8 @@ fun NettioPartnerWorkspace(onBack: () -> Unit) {
                         PartnerStateTag(currentProfile.verificationStatus)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        PartnerMetric("Active jobs", currentProfile.activeJobs.toString())
-                        PartnerMetric("Completed", currentProfile.completedJobs.toString())
+                        PartnerMetric("Active jobs", currentProfile.activeJobs.toString(), Modifier.weight(1f))
+                        PartnerMetric("Completed", currentProfile.completedJobs.toString(), Modifier.weight(1f))
                     }
                     Text(
                         when {
@@ -469,8 +469,8 @@ private fun PartnerStateTag(value: String) {
 }
 
 @Composable
-private fun PartnerMetric(label: String, value: String) {
-    Surface(color = PartnerCanvas, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+private fun PartnerMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(color = PartnerCanvas, shape = RoundedCornerShape(12.dp), modifier = modifier) {
         Column(Modifier.padding(10.dp)) {
             Text(value, color = PartnerInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(label, color = PartnerMuted, fontSize = 10.sp)
