@@ -14,7 +14,7 @@ function scryptAsync(password: string, salt: Buffer, keyLength: number, options:
   });
 }
 const PHONE_RE = /^\+237[26][0-9]{8}$/;
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REFRESH_TTL_DAYS = 30;
 
@@ -91,7 +91,7 @@ export async function requireCustomer(request: Request): Promise<
   | {ok:false;response:Response}
 > {
   const header=request.headers.get("authorization")??"";
-  const match=header.match(/^Bearer\\s+(.+)$/i);
+  const match=header.match(/^Bearer\s+(.+)$/i);
   if(!match)return {ok:false,response:jsonError("Please sign in to continue.",401,"CUSTOMER_AUTH_REQUIRED")};
   const token=decodeAccessToken(match[1]);
   if(!token)return {ok:false,response:jsonError("Your session is invalid or expired.",401,"CUSTOMER_SESSION_INVALID")};
