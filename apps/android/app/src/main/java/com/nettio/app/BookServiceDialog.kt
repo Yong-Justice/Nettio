@@ -22,6 +22,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
+private val BookInk = Color(0xFF202C27)
+private val BookEmerald = Color(0xFF16845B)
+private val BookMuted = Color(0xFF7B8982)
+private val BookCanvas = Color(0xFFF7F8F5)
+private val BookWhite = Color(0xFFFFFFFF)
+private val BookMint = Color(0xFFE8F4EC)
+
 private data class NettioBookableSelection(
     val serviceId: String,
     val areaId: String,
@@ -101,31 +108,31 @@ fun NettioBookServiceDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Book a service", fontWeight = FontWeight.Bold, color = Ink) },
+        title = { Text("Book a service", fontWeight = FontWeight.Bold, color = BookInk) },
         text = {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text(categoryName, color = Emerald, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(categoryName, color = BookEmerald, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Only services with a published price in an enabled neighborhood can be booked. A request is not confirmed until a verified provider accepts it.",
-                    color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+                    color = BookMuted, fontSize = 11.sp, lineHeight = 16.sp
                 )
                 if (loading) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("Checking availability and prices…", fontSize = 12.sp, color = Muted)
+                        Text("Checking availability and prices…", fontSize = 12.sp, color = BookMuted)
                     }
                 }
                 if (!loading && options.isEmpty() && error.isBlank()) {
                     Surface(color = Color(0xFFFFF3E6), shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text("Booking is not open here yet.", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Booking is not open here yet.", color = BookInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "There is no active neighborhood with a published price for this service. No request or payment has been created.",
-                                color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+                                color = BookMuted, fontSize = 11.sp, lineHeight = 16.sp
                             )
                         }
                     }
@@ -135,17 +142,17 @@ fun NettioBookServiceDialog(
                     val active = selected == option
                     Surface(
                         onClick = { if (!busy && paymentReference == null) selected = option },
-                        color = if (active) Mint else Canvas,
+                        color = if (active) BookMint else BookCanvas,
                         shape = RoundedCornerShape(12.dp),
-                        border = if (active) BorderStroke(1.dp, Emerald) else null
+                        border = if (active) BorderStroke(1.dp, BookEmerald) else null
                     ) {
                         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(option.serviceName, fontSize = 12.sp, color = Ink, fontWeight = FontWeight.SemiBold)
-                                Text(option.areaName, fontSize = 10.sp, color = Muted)
+                                Text(option.serviceName, fontSize = 12.sp, color = BookInk, fontWeight = FontWeight.SemiBold)
+                                Text(option.areaName, fontSize = 10.sp, color = BookMuted)
                                 Text(
                                     "From " + String.format("%,d", maxOf(option.unitPrice, option.minimumFee)) + " FCFA",
-                                    fontSize = 10.sp, color = Emerald, fontWeight = FontWeight.Bold
+                                    fontSize = 10.sp, color = BookEmerald, fontWeight = FontWeight.Bold
                                 )
                             }
                             RadioButton(selected = active, onClick = { if (!busy && paymentReference == null) selected = option })
@@ -184,15 +191,15 @@ fun NettioBookServiceDialog(
                         singleLine = true,
                         label = { Text("Email for payment receipt") }
                     )
-                    Text("Payment provider", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Payment provider", color = BookInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = provider == "notchpay", onClick = { provider = "notchpay" })
-                        Text("NotchPay", color = Ink, fontSize = 12.sp)
+                        Text("NotchPay", color = BookInk, fontSize = 12.sp)
                         Spacer(Modifier.width(10.dp))
                         RadioButton(selected = provider == "saspay", onClick = { provider = "saspay" })
-                        Text("SasPay", color = Ink, fontSize = 12.sp)
+                        Text("SasPay", color = BookInk, fontSize = 12.sp)
                     }
-                    paymentReference?.let { Text("Booking created. Payment reference: " + it, color = Emerald, fontSize = 11.sp) }
+                    paymentReference?.let { Text("Booking created. Payment reference: " + it, color = BookEmerald, fontSize = 11.sp) }
                 }
             }
         },
@@ -235,6 +242,6 @@ fun NettioBookServiceDialog(
         },
         dismissButton = { TextButton(onClick = { if (!busy) onDismiss() }, enabled = !busy) { Text("Cancel") } },
         shape = RoundedCornerShape(22.dp),
-        containerColor = White
+        containerColor = BookWhite
     )
 }
