@@ -152,3 +152,122 @@ fun AppPreferencesDialog(
         shape = RoundedCornerShape(22.dp)
     )
 }
+
+
+@Composable
+fun PasswordResetDialog(
+    onDismiss: () -> Unit,
+    onResetComplete: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var step by remember { mutableIntStateOf(0) }
+    var email by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var verificationToken by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Reset your password", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    when (step) {
+                        0 -> "Enter the email address linked to your Nettio account."
+                        1 -> "Enter the verification code sent to $email."
+                        else -> "Choose a new password. Your other active sessions will be signed out."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                if (step == 0) {
+                    OutlinedTextField(
+                        email, { email = it.take(254).trimStart() },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Email address") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                }
+                if (step == 1) {
+                    OutlinedTextField(
+                        code, { code = it.filter(Char::isDigit).take(6) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Six-digit code") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+                if (step == 2) {
+                    OutlinedTextField(
+                        password, { password = it.take(128) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("New password (14 characters minimum)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    OutlinedTextField(
+                        confirmation, { confirmation = it.take(128) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Confirm new password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && when (step) {
+                    0 -> email.contains("@")
+                    1 -> code.length == 6
+                    else -> password.length >= 14 && password == confirmation
+                },
+                onClick = {
+                    if (busy) return@Button
+                    busy = true
+                    error = ""
+                    scope.launch {
+                        try {
+                            when (step) {
+                                0 -> {
+                                    NettioApi.requestPasswordResetOtp(context, email)
+                                    step = 1
+                                }
+                                1 -> {
+                                    verificationToken = NettioApi.verifyPasswordResetOtp(context, email, code)
+                                    step = 2
+                                }
+                                else -> {
+                                    val token = verificationToken ?: throw IllegalStateException("Verify your email address again.")
+                                    NettioApi.resetCustomerPassword(context, email, password, token)
+                                    onResetComplete()
+                                }
+                            }
+                        } catch (cause: Exception) {
+                            error = cause.message ?: "Password reset could not be completed."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Text(when (step) { 0 -> "Send verification code"; 1 -> "Verify email"; else -> "Reset password" })
+            }
+        },
+        dismissButton = {
+            Row {
+                if (step > 0) TextButton(onClick = { if (!busy) { step--; error = "" } }, enabled = !busy) { Text("Back") }
+                TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+            }
+        },
+        shape = RoundedCornerShape(22.dp)
+    )
+}
