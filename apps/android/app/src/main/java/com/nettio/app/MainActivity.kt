@@ -194,9 +194,10 @@ private fun Main() {
 
     var bookings by remember { mutableStateOf(emptyList<NettioBooking>()) }
     var bookingsLoading by remember { mutableStateOf(false) }
+    var bookingsReloadKey by remember { mutableIntStateOf(0) }
     var bookingsError by remember { mutableStateOf("") }
 
-    LaunchedEffect(selectedTab, signedIn) {
+    LaunchedEffect(selectedTab, signedIn, bookingsReloadKey) {
         if (selectedTab == 2 && signedIn) {
             bookingsLoading = true
             bookingsError = ""
@@ -237,7 +238,7 @@ private fun Main() {
                         bookings = bookings,
                         loading = bookingsLoading,
                         error = bookingsError,
-                        onRetry = { selectedTab = 2 },
+                        onRetry = { bookingsReloadKey++ },
                         onExplore = { selectedTab = 1 }
                     )
                 } else {
@@ -282,7 +283,7 @@ private fun Main() {
 
         FloatingNavigationBar(
             selectedTab = selectedTab,
-            onSelect = { selectedTab = it },
+            onSelect = { if (it == 2 && selectedTab == 2) bookingsReloadKey++ else selectedTab = it },
             modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 10.dp)
         )
     }
@@ -336,6 +337,7 @@ private fun Main() {
             onDismiss = { bookingCategory = null },
             onBookingCreated = {
                 bookingCategory = null
+                bookingsReloadKey++
                 selectedTab = 2
             }
         )
@@ -449,6 +451,20 @@ private fun BookingListScreen(
                         }
                     }
                     Text(booking.reference, color = Muted, fontSize = 10.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Payment", color = Muted, fontSize = 10.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            color = if (booking.paymentStatus == "successful") Mint else Color(0xFFFFF3E6),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text(
+                                booking.paymentStatus.replace('_', ' '),
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                color = Ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                     if (booking.city.isNotBlank() || booking.neighborhood.isNotBlank()) {
                         Text(listOf(booking.neighborhood, booking.city).filter { it.isNotBlank() }.joinToString(", "), color = Muted, fontSize = 11.sp)
                     }
