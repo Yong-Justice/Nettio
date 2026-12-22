@@ -1,0 +1,62 @@
+name: Nettio web validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "apps/admin/**"
+      - "database/migrations/**"
+      - ".github/workflows/web-platform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "apps/admin/**"
+      - "database/migrations/**"
+      - ".github/workflows/web-platform.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-api:
+    name: Build Nettio API
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      # Build-only placeholders: no production secrets or database are used in CI.
+      DATABASE_SERVER_URL: postgresql://nettio-build:nettio-build@127.0.0.1:5432/nettio-build
+      BETTER_AUTH_SECRET: build-only-dummy-secret-not-for-deployment-000000000000000000000000000000000000000000000000000000000000000000000000
+      BETTER_AUTH_URL: http://localhost:3000
+      ADMIN_APP_ORIGINS: http://localhost:3001
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/api/package.json
+      - run: npm install
+      - run: npm run build
+
+  build-admin:
+    name: Build Nettio admin
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/admin
+    env:
+      NETTIO_API_URL: https://nettio-api.example.invalid
+      NEXT_PUBLIC_NETTIO_API_URL: https://nettio-admin.example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/admin/package.json
+      - run: npm install
+      - run: npm run build

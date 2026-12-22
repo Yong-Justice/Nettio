@@ -1,0 +1,363 @@
+import {
+  createHash, createHmac, randomBytes, randomInt, scrypt as scryptCallback,
+  timingSafeEqual
+} from "node:crypto";
+import { isIP } from "node:net";
+import { getServerPool, jsonError } from "@/lib/server-db";
+
+function scryptAsync(password: string, salt: Buffer, keyLength: number, options: { N: number; r: number; p: number }): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scryptCallback(password, salt, keyLength, options, (error, derivedKey) => {
+      if (error) reject(error);
+      else resolve(derivedKey);
+    });
+  });
+}
+const PHONE_RE = /^\+237[26][0-9]{8}$/;
+const ACCESS_TTL_SECONDS = 15 * 60;
+const REFRESH_TTL_DAYS = 30;
+
+function requiredSecret(): string {
+  const secret = process.env.CUSTOMER_TOKEN_SECRET;
+  if (!secret || secret.length < 32) throw new Error("CUSTOMER_TOKEN_SECRET must be configured with at least 32 characters.");
+  return secret;
+}
+function deriveKey(purpose: string): Buffer {
+  return createHmac("sha256", requiredSecret()).update(purpose).digest();
+}
+function sha256(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+function safeEqual(a: Buffer, b: Buffer): boolean {
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export async function hashCustomerPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const cost = 16384, blockSize = 8, parallel = 1;
+  const derived = await scryptAsync(password, salt, 64, { N: cost, r: blockSize, p: parallel }) as Buffer;
+  return `scrypt$${cost}$${blockSize}$${parallel}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
+}
+
+export async function verifyCustomerPassword(password: string, encoded: string): Promise<boolean> {
+  try {
+    const [algorithm,n,r,p,saltText,hashText] = encoded.split("$");
+    if (algorithm !== "scrypt" || !saltText || !hashText) return false;
+    const cost=Number(n), blockSize=Number(r), parallel=Number(p);
+    if (cost !== 16384 || blockSize !== 8 || parallel !== 1) return false;
+    const salt=Buffer.from(saltText,"base64url"), expected=Buffer.from(hashText,"base64url");
+    const actual=await scryptAsync(password,salt,expected.length,{N:cost,r:blockSize,p:parallel}) as Buffer;
+    return safeEqual(actual,expected);
+  } catch { return false; }
+}
+
+function issueAccessToken(userId: string, sessionId: string): { token: string; expiresIn: number } {
+  const now = Math.floor(Date.now()/1000);
+  const header=Buffer.from(JSON.stringify({alg:"HS256",typ:"JWT"})).toString("base64url");
+  const payload=Buffer.from(JSON.stringify({
+    iss:"nettio-api",aud:"nettio-customer",sub:userId,sid:sessionId,
+    iat:now,exp:now+ACCESS_TTL_SECONDS
+  })).toString("base64url");
+  const unsigned=`${header}.${payload}`;
+  const signature=createHmac("sha256",deriveKey("nettio-customer-access-v1")).update(unsigned).digest("base64url");
+  return {token:`${unsigned}.${signature}`,expiresIn:ACCESS_TTL_SECONDS};
+}
+
+function decodeAccessToken(token: string): { userId: string; sessionId: string } | null {
+  try {
+    if (token.length > 4096) return null;
+    const parts=token.split(".");
+    if(parts.length!==3)return null;
+    const unsigned=`${parts[0]}.${parts[1]}`;
+    const expected=createHmac("sha256",deriveKey("nettio-customer-access-v1")).update(unsigned).digest();
+    const actual=Buffer.from(parts[2],"base64url");
+    if(!safeEqual(expected,actual))return null;
+    const header=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
+    const payload=JSON.parse(Buffer.from(parts[1],"base64url").toString("utf8"));
+    if(header.alg!=="HS256"||payload.iss!=="nettio-api"||payload.aud!=="nettio-customer")return null;
+    if(typeof payload.exp!=="number"||payload.exp<=Math.floor(Date.now()/1000))return null;
+    if(typeof payload.sub!=="string"||typeof payload.sid!=="string")return null;
+    return {userId:payload.sub,sessionId:payload.sid};
+  } catch { return null; }
+}
+
+export type CustomerContext = { userId:string; phone:string; fullName:string; locale:string; sessionId:string };
+
+export async function requireCustomer(request: Request): Promise<
+  | {ok:true;customer:CustomerContext}
+  | {ok:false;response:Response}
+> {
+  const header=request.headers.get("authorization")??"";
+  const match=header.match(/^Bearer\s+(.+)$/i);
+  if(!match)return {ok:false,response:jsonError("Please sign in to continue.",401,"CUSTOMER_AUTH_REQUIRED")};
+  const token=decodeAccessToken(match[1]);
+  if(!token)return {ok:false,response:jsonError("Your session is invalid or expired.",401,"CUSTOMER_SESSION_INVALID")};
+
+  const result=await getServerPool().query(
+    `select s.id as session_id,u.id as user_id,u.phone,u.full_name,u.locale,u.account_status,u.phone_verified_at
+       from nettio_auth.customer_sessions s
+       join public.users u on u.id=s.user_id
+      where s.id=$1 and s.user_id=$2 and s.revoked_at is null and s.expires_at>now()
+      limit 1`,
+    [token.sessionId,token.userId]
+  );
+  if(result.rowCount!==1)return {ok:false,response:jsonError("Your session is no longer active.",401,"CUSTOMER_SESSION_REVOKED")};
+  const row=result.rows[0];
+  if(row.account_status!=="active"||!row.phone_verified_at)
+    return {ok:false,response:jsonError("This customer account is not active or phone verified.",403,"CUSTOMER_ACCOUNT_RESTRICTED")};
+  return {ok:true,customer:{userId:row.user_id,phone:row.phone,fullName:row.full_name,locale:row.locale,sessionId:row.session_id}};
+}
+
+async function createCustomerSession(
+  client: { query:(sql:string,params?:unknown[])=>Promise<any> },
+  userId: string,
+  request: Request
+) {
+  const refreshToken=randomBytes(48).toString("base64url");
+  const refreshHash=sha256(refreshToken);
+  const expiresAt=new Date(Date.now()+REFRESH_TTL_DAYS*24*60*60*1000);
+  const forwarded=(request.headers.get("x-real-ip")??request.headers.get("cf-connecting-ip")??"").trim();
+  const ip=isIP(forwarded)?forwarded:null;
+  const userAgent=(request.headers.get("user-agent")??"").slice(0,512);
+  const inserted=await client.query(
+    `insert into nettio_auth.customer_sessions(user_id,refresh_token_hash,expires_at,device_label,user_agent,last_ip)
+     values($1,$2,$3,$4,$5,$6::inet) returning id`,
+    [userId,refreshHash,expiresAt,request.headers.get("x-device-label")?.slice(0,80)??null,userAgent,ip]
+  );
+  const id=inserted.rows[0].id as string;
+  const access=issueAccessToken(userId,id);
+  return {
+    userId,sessionId:id,accessToken:access.token,tokenType:"Bearer",
+    expiresIn:access.expiresIn,refreshToken,refreshExpiresAt:expiresAt.toISOString()
+  };
+}
+
+export async function customerRegister(input: {
+  phone:string; fullName:string; password:string; locale?:string; verificationToken:string;
+}, request: Request) {
+  const phone=input.phone.trim(), fullName=input.fullName.trim();
+  if(!PHONE_RE.test(phone)||fullName.length<2||fullName.length>120||input.password.length<14||input.password.length>128)
+    throw new Error("Enter a valid +237 phone number, full name and password of at least 14 characters.");
+  const proofHash=sha256(input.verificationToken);
+  const passwordHash=await hashCustomerPassword(input.password);
+  const client=await getServerPool().connect();
+  try {
+    await client.query("begin");
+    const proof=await client.query(
+      `select id,phone from nettio_auth.customer_phone_proofs
+        where proof_hash=$1 and purpose='signup' and consumed_at is null and expires_at>now()
+        for update`,
+      [proofHash]
+    );
+    if(proof.rowCount!==1||proof.rows[0].phone!==phone) {
+      await client.query("rollback");
+      throw new Error("Phone verification is missing or has expired. Verify the number again.");
+    }
+    const exists=await client.query("select 1 from public.users where phone=$1",[phone]);
+    if(exists.rowCount) {
+      await client.query("rollback");
+      throw new Error("An account already exists for this phone number.");
+    }
+    const created=await client.query(
+      `insert into public.users(phone,full_name,phone_verified_at,account_status,locale)
+       values($1,$2,now(),'active',$3) returning id,phone,full_name,locale`,
+      [phone,fullName,input.locale==="fr"?"fr":"en"]
+    );
+    const user=created.rows[0];
+    await client.query("insert into public.credentials(user_id,password_hash,fails,locked_until,password_updated_at) values($1,$2,0,null,now())",[user.id,passwordHash]);
+    await client.query("update nettio_auth.customer_phone_proofs set consumed_at=now() where id=$1",[proof.rows[0].id]);
+    await client.query(
+      `insert into nettio_auth.customer_auth_events(user_id,phone,event_type,outcome,reason_code)
+       values($1,$2,'signup','success','phone_verified')`,
+      [user.id,phone]
+    );
+    const session=await createCustomerSession(client,user.id,request);
+    await client.query("commit");
+    return {customer:{id:user.id,phone:user.phone,fullName:user.full_name,locale:user.locale},session};
+  } catch(error) {
+    await client.query("rollback").catch(()=>undefined);
+    throw error;
+  } finally { client.release(); }
+}
+
+export async function customerLogin(phoneInput:string,password:string,request:Request) {
+  const phone=phoneInput.trim();
+  if(!PHONE_RE.test(phone)||password.length<1||password.length>128)
+    throw new Error("Invalid phone number or password.");
+
+  const client=await getServerPool().connect();
+  try {
+    await client.query("begin");
+    const result=await client.query(
+      `select u.id,u.phone,u.full_name,u.locale,u.account_status,u.phone_verified_at,
+              c.password_hash,c.fails,c.locked_until
+         from public.users u join public.credentials c on c.user_id=u.id
+        where u.phone=$1 for update of c`,
+      [phone]
+    );
+
+    if(result.rowCount!==1) {
+      // Use a bounded dummy scrypt verification to reduce phone enumeration timing differences.
+      const dummy="scrypt$16384$8$1$MDEyMzQ1Njc4OWFiY2RlZg$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+      await verifyCustomerPassword(password,dummy);
+      await client.query("rollback");
+      await getServerPool().query(
+        `insert into nettio_auth.customer_auth_events(phone,event_type,outcome,reason_code)
+         values($1,'login','failure','invalid_credentials')`,[phone]
+      ).catch(()=>undefined);
+      throw new Error("Invalid phone number or password.");
+    }
+
+    const user=result.rows[0];
+    if(user.locked_until&&new Date(user.locked_until).getTime()>Date.now()) {
+      await client.query("rollback");
+      throw new Error("Too many attempts. Try again after the temporary security lock expires.");
+    }
+    if(user.account_status!=="active"||!user.phone_verified_at) {
+      await client.query("rollback");
+      throw new Error("This account is not active or phone verified.");
+    }
+
+    const valid=await verifyCustomerPassword(password,user.password_hash);
+    if(!valid) {
+      await client.query(
+        `update public.credentials
+            set fails=fails+1,
+                locked_until=case when fails>=4 then now()+interval '15 minutes' else locked_until end
+          where user_id=$1`,
+        [user.id]
+      );
+      await client.query(
+        `insert into nettio_auth.customer_auth_events(user_id,phone,event_type,outcome,reason_code)
+         values($1,$2,'login','failure','invalid_credentials')`,
+        [user.id,phone]
+      );
+      await client.query("commit");
+      throw new Error("Invalid phone number or password.");
+    }
+
+    await client.query("update public.credentials set fails=0,locked_until=null where user_id=$1",[user.id]);
+    await client.query("update public.users set last_login_at=now() where id=$1",[user.id]);
+    await client.query(
+      `insert into nettio_auth.customer_auth_events(user_id,phone,event_type,outcome)
+       values($1,$2,'login','success')`,
+      [user.id,phone]
+    );
+    const session=await createCustomerSession(client,user.id,request);
+    await client.query("commit");
+    return {customer:{id:user.id,phone:user.phone,fullName:user.full_name,locale:user.locale},session};
+  } catch(error) {
+    await client.query("rollback").catch(()=>undefined);
+    throw error;
+  } finally { client.release(); }
+}
+
+export async function refreshCustomerSession(refreshToken:string,request:Request) {
+  if(refreshToken.length<40||refreshToken.length>256)throw new Error("Invalid or expired refresh token.");
+  const oldHash=sha256(refreshToken),client=await getServerPool().connect();
+  try {
+    await client.query("begin");
+    const old=await client.query(
+      `select s.id,s.user_id,u.account_status,u.phone,u.full_name,u.locale,u.phone_verified_at
+         from nettio_auth.customer_sessions s join public.users u on u.id=s.user_id
+        where s.refresh_token_hash=$1 and s.revoked_at is null and s.expires_at>now()
+        for update of s`,
+      [oldHash]
+    );
+    if(old.rowCount!==1||old.rows[0].account_status!=="active"||!old.rows[0].phone_verified_at){
+      await client.query("rollback");throw new Error("Invalid or expired refresh token.");
+    }
+    const user=old.rows[0];
+    const next=await createCustomerSession(client,user.user_id,request);
+    await client.query(
+      "update nettio_auth.customer_sessions set revoked_at=now(),replaced_by=$2 where id=$1",
+      [old.rows[0].id,next.sessionId]
+    );
+    await client.query("commit");
+    return {customer:{id:user.user_id,phone:user.phone,fullName:user.full_name,locale:user.locale},session:next};
+  } catch(error){await client.query("rollback").catch(()=>undefined);throw error;}
+  finally{client.release();}
+}
+
+export async function revokeCustomerSession(userId:string,sessionId:string) {
+  await getServerPool().query(
+    "update nettio_auth.customer_sessions set revoked_at=coalesce(revoked_at,now()) where id=$1 and user_id=$2",
+    [sessionId,userId]
+  );
+}
+
+export async function requestPhoneOtp(phoneInput:string,purpose:string) {
+  const phone=phoneInput.trim();
+  if(!PHONE_RE.test(phone))throw new Error("Enter a valid Cameroon phone number, for example +237 6XX XXX XXX.");
+  if(purpose!=="signup"&&purpose!=="password_reset"&&purpose!=="phone_change")throw new Error("Unsupported verification purpose.");
+  const url=process.env.SMS_ADAPTER_URL,apiKey=process.env.SMS_ADAPTER_API_KEY;
+  if(!url||!apiKey)throw new Error("Phone verification is not available yet. Nettio's SMS provider has not been configured.");
+  const parsed=new URL(url);
+  if(parsed.protocol!=="https:")throw new Error("The SMS adapter must use HTTPS.");
+  const pool=getServerPool();
+  const recent=await pool.query(
+    `select count(*)::int as count from nettio_auth.customer_otp_challenges
+      where phone=$1 and purpose=$2 and created_at>now()-interval '15 minutes'`,
+    [phone,purpose]
+  );
+  if(recent.rows[0].count>=3)throw new Error("Too many verification requests. Try again later.");
+  const code=String(randomInt(100000,1000000));
+  const otpHash=createHmac("sha256",deriveKey("nettio-customer-otp-v1")).update(`${phone}|${purpose}|${code}`).digest("hex");
+  const row=await pool.query(
+    `insert into nettio_auth.customer_otp_challenges(phone,purpose,otp_hash,expires_at)
+     values($1,$2,$3,now()+interval '5 minutes') returning id`,
+    [phone,purpose,otpHash]
+  );
+  try {
+    const response=await fetch(url,{
+      method:"POST",
+      headers:{"Authorization":`Bearer ${apiKey}`,"Content-Type":"application/json"},
+      body:JSON.stringify({to:phone,message:`Your Nettio verification code is ${code}. It expires in 5 minutes. Do not share this code.`,sender:"Nettio"})
+    });
+    if(!response.ok)throw new Error("The SMS provider rejected the delivery request.");
+    await pool.query("update nettio_auth.customer_otp_challenges set status='sent',sent_at=now() where id=$1",[row.rows[0].id]);
+  } catch {
+    await pool.query("update nettio_auth.customer_otp_challenges set status='failed' where id=$1",[row.rows[0].id]);
+    throw new Error("We could not send the verification code. Please try again later.");
+  }
+  return {phone,expiresInSeconds:300};
+}
+
+export async function verifyPhoneOtp(phoneInput:string,purpose:string,code:string) {
+  const phone=phoneInput.trim();
+  if(!PHONE_RE.test(phone)||!/^[0-9]{6}$/.test(code.trim()))throw new Error("Invalid verification code.");
+  const client=await getServerPool().connect();
+  try {
+    await client.query("begin");
+    const result=await client.query(
+      `select id,otp_hash,attempts,expires_at from nettio_auth.customer_otp_challenges
+        where phone=$1 and purpose=$2 and status='sent' and expires_at>now()
+        order by created_at desc limit 1 for update`,
+      [phone,purpose]
+    );
+    if(result.rowCount!==1){await client.query("rollback");throw new Error("The verification code is invalid or expired.");}
+    const row=result.rows[0];
+    if(row.attempts>=5){
+      await client.query("update nettio_auth.customer_otp_challenges set status='locked' where id=$1",[row.id]);
+      await client.query("commit");
+      throw new Error("Too many incorrect codes. Request a new verification code.");
+    }
+    const expected=createHmac("sha256",deriveKey("nettio-customer-otp-v1")).update(`${phone}|${purpose}|${code.trim()}`).digest();
+    const supplied=Buffer.from(row.otp_hash,"hex");
+    if(!safeEqual(expected,supplied)){
+      await client.query("update nettio_auth.customer_otp_challenges set attempts=attempts+1,status=case when attempts+1>=5 then 'locked' else status end where id=$1",[row.id]);
+      await client.query("commit");
+      throw new Error("The verification code is incorrect.");
+    }
+    await client.query("update nettio_auth.customer_otp_challenges set status='verified',verified_at=now() where id=$1",[row.id]);
+    const proof=randomBytes(32).toString("base64url");
+    await client.query(
+      `insert into nettio_auth.customer_phone_proofs(phone,proof_hash,purpose,expires_at)
+       values($1,$2,$3,now()+interval '10 minutes')`,
+      [phone,sha256(proof),purpose]
+    );
+    await client.query("commit");
+    return {verificationToken:proof,expiresInSeconds:600};
+  } catch(error){await client.query("rollback").catch(()=>undefined);throw error;}
+  finally{client.release();}
+}
