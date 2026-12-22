@@ -267,7 +267,7 @@ fun EnvironmentReportDialog(
     var type by remember { mutableStateOf("illegal_dumping") }
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
+    var address by remember(city) { mutableStateOf(city) }
     var latitude by remember { mutableStateOf<Double?>(null) }
     var longitude by remember { mutableStateOf<Double?>(null) }
     val types = listOf(
