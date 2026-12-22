@@ -85,18 +85,20 @@ export async function createProviderCheckout(input: CheckoutInput): Promise<Chec
 
   const key = process.env.SASPAY_API_KEY;
   if (!key) throw new Error("SASPAY_API_KEY is not configured.");
-  const environment = (process.env.SASPAY_ENVIRONMENT ?? "sandbox").toLowerCase();
-  if (environment !== "sandbox" && environment !== "live") throw new Error("SASPAY_ENVIRONMENT must be sandbox or live.");
-  if (environment === "sandbox" && !key.startsWith("sk_test")) throw new Error("SasPay sandbox mode requires an sk_test key.");
-  if (environment === "live" && !key.startsWith("sk_live")) throw new Error("SasPay live mode requires an sk_live key.");
-  const base = environment === "sandbox" ? "https://sandbox-api.saspay.me/api/v1" : "https://api.saspay.me/api/v1";
+  const configuredBase = process.env.SASPAY_API_BASE_URL;
+  if (!configuredBase) throw new Error("SASPAY_API_BASE_URL must be configured from the merchant's official integration instructions.");
+  let baseUrl: URL;
+  try { baseUrl = new URL(configuredBase); } catch { throw new Error("SASPAY_API_BASE_URL must be a valid HTTPS URL."); }
+  if (baseUrl.protocol !== "https:" || !(baseUrl.hostname === "api.saspay.me" || baseUrl.hostname.endsWith(".saspay.me"))) {
+    throw new Error("SASPAY_API_BASE_URL must be the verified HTTPS SasPay API host.");
+  }
+  const base = baseUrl.toString().replace(/\\/+$/, "");
   const body = await providerRequest(base + "/checkout-sessions/", {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
     body: JSON.stringify({
       amount: input.amountXaf.toFixed(2),
       currency: "XAF",
-      country: "CM",
       description: input.resourceDescription.slice(0, 240),
       customer_email: input.customerEmail,
       customer_name: input.customerName,
