@@ -1,6 +1,6 @@
 import {
   createHash, createHmac, randomBytes, randomInt, scrypt as scryptCallback,
-  timingSafeEqual
+  timingSafeEqual, isIP
 } from "node:crypto";
 import { promisify } from "node:util";
 import { getServerPool, jsonError } from "@/lib/server-db";
@@ -109,12 +109,13 @@ async function createCustomerSession(
   const refreshToken=randomBytes(48).toString("base64url");
   const refreshHash=sha256(refreshToken);
   const expiresAt=new Date(Date.now()+REFRESH_TTL_DAYS*24*60*60*1000);
-  const ip=(request.headers.get("x-forwarded-for")??"").split(",")[0].trim();
+  const forwarded=(request.headers.get("x-forwarded-for")??"").split(",")[0].trim();
+  const ip=isIP(forwarded)?forwarded:null;
   const userAgent=(request.headers.get("user-agent")??"").slice(0,512);
   const inserted=await client.query(
     `insert into nettio_auth.customer_sessions(user_id,refresh_token_hash,expires_at,device_label,user_agent,last_ip)
      values($1,$2,$3,$4,$5,$6::inet) returning id`,
-    [userId,refreshHash,expiresAt,request.headers.get("x-device-label")?.slice(0,80)??null,userAgent,ip||null]
+    [userId,refreshHash,expiresAt,request.headers.get("x-device-label")?.slice(0,80)??null,userAgent,ip]
   );
   const id=inserted.rows[0].id as string;
   const access=issueAccessToken(userId,id);
@@ -337,7 +338,7 @@ export async function verifyPhoneOtp(phoneInput:string,purpose:string,code:strin
     const expected=createHmac("sha256",deriveKey("nettio-customer-otp-v1")).update(`${phone}|${purpose}|${code.trim()}`).digest();
     const supplied=Buffer.from(row.otp_hash,"hex");
     if(!safeEqual(expected,supplied)){
-      await client.query("update nettio_auth.customer_otp_challenges set attempts=attempts+1 where id=$1",[row.id]);
+      await client.query("update nettio_auth.customer_otp_challenges set attempts=attempts+1,status=case when attempts+1>=5 then 'locked' else status end where id=$1",[row.id]);
       await client.query("commit");
       throw new Error("The verification code is incorrect.");
     }
