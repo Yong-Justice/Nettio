@@ -44,6 +44,15 @@ data class NettioEnvironmentReport(
     val city: String,
     val neighborhood: String
 )
+data class NettioSupportTicket(
+    val id: String,
+    val reference: String,
+    val category: String,
+    val subject: String,
+    val status: String,
+    val updatedAt: String,
+    val lastMessage: String
+)
 data class NettioNotification(
     val id: String,
     val title: String,
@@ -911,6 +920,30 @@ object NettioApi {
                     longitude = lng,
                     city = "",
                     neighborhood = ""
+                ))
+            }
+        }
+    }
+
+    suspend fun supportTickets(context: Context): List<NettioSupportTicket> {
+        val response = request(context, "/api/v1/customer/support/tickets")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val messages = item.optJSONArray("messages")
+                val lastMessage = messages
+                    ?.optJSONObject((messages.length() - 1).coerceAtLeast(0))
+                    ?.optString("message")
+                    .orEmpty()
+                add(NettioSupportTicket(
+                    id = item.optString("id"),
+                    reference = item.optString("ticket_reference"),
+                    category = item.optString("category"),
+                    subject = item.optString("subject"),
+                    status = item.optString("status"),
+                    updatedAt = item.optString("updated_at").ifBlank { item.optString("created_at") },
+                    lastMessage = lastMessage
                 ))
             }
         }
