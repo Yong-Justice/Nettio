@@ -1270,7 +1270,6 @@ private fun ProfileScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileOption(
     title: String,
@@ -1281,7 +1280,7 @@ private fun ProfileOption(
     emoji: String
 ) {
     Surface(
-        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         color = White,
         shape = RoundedCornerShape(17.dp),
         shadowElevation = 1.dp
