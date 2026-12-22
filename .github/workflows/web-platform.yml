@@ -1,6 +1,7 @@
 name: Nettio web validation
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -9,7 +10,7 @@ on:
       - "database/migrations/**"
       - ".github/workflows/web-platform.yml"
   push:
-    branches: [main]
+    branches: [main, "feat/platform-api-admin"]
     paths:
       - "apps/api/**"
       - "apps/admin/**"
