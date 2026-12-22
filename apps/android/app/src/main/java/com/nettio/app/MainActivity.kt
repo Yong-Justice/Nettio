@@ -186,6 +186,7 @@ private fun Main() {
     var signedIn by remember { mutableStateOf(NettioApi.hasSavedSession(context)) }
     var showLogin by remember { mutableStateOf(false) }
     var showRegister by remember { mutableStateOf(false) }
+    var showPartnerWorkspace by remember { mutableStateOf(false) }
     var loginPhone by rememberSaveable { mutableStateOf("+237") }
     var loginPassword by rememberSaveable { mutableStateOf("") }
     var loginBusy by remember { mutableStateOf(false) }
@@ -312,23 +313,29 @@ private fun Main() {
                         soft = Color(0xFFF1EAFB)
                     )
                 }
-                else -> ProfileScreen(
-                    signedIn = signedIn,
-                    customerName = customerName,
-                    customerPhone = customerPhone,
-                    onSignIn = { showLogin = true },
-                    onSignOut = {
-                        scope.launch {
-                            NettioApi.logout(context)
-                            signedIn = false
-                            customerName = "Nettio customer"
-                            customerPhone = ""
-                            bookings = emptyList()
-                            selectedTab = 0
-                        }
-                    },
-                    onExplore = { selectedTab = 1 }
-                )
+                else -> if (signedIn && showPartnerWorkspace) {
+                    NettioPartnerWorkspace(onBack = { showPartnerWorkspace = false })
+                } else {
+                    ProfileScreen(
+                        signedIn = signedIn,
+                        customerName = customerName,
+                        customerPhone = customerPhone,
+                        onSignIn = { showLogin = true },
+                        onOpenPartnerWorkspace = { showPartnerWorkspace = true },
+                        onSignOut = {
+                            scope.launch {
+                                NettioApi.logout(context)
+                                signedIn = false
+                                showPartnerWorkspace = false
+                                customerName = "Nettio customer"
+                                customerPhone = ""
+                                bookings = emptyList()
+                                selectedTab = 0
+                            }
+                        },
+                        onExplore = { selectedTab = 1 }
+                    )
+                }
             }
         }
 
@@ -950,6 +957,7 @@ private fun ProfileScreen(
     customerName: String,
     customerPhone: String,
     onSignIn: () -> Unit,
+    onOpenPartnerWorkspace: () -> Unit,
     onSignOut: () -> Unit,
     onExplore: () -> Unit
 ) {
@@ -980,6 +988,16 @@ private fun ProfileScreen(
         item { ProfileOption("Service area", "Choose where you need services") }
         item { ProfileOption("Help & support", "Get assistance with Nettio") }
         item { ProfileOption("App preferences", "Language and notifications") }
+        item {
+            OutlinedButton(
+                onClick = if (signedIn) onOpenPartnerWorkspace else onSignIn,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Text(if (signedIn) "Partner workspace" else "Become a service partner")
+            }
+        }
+
         item {
             Button(
                 onClick = if (signedIn) onSignOut else onSignIn,
