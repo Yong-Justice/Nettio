@@ -1299,6 +1299,7 @@ private fun ProfileOption(
 }
 
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit, onBook: (ServiceCategory) -> Unit) {
     ModalBottomSheet(
