@@ -77,7 +77,7 @@ private val categories = listOf(
     ServiceCategory("Business contracts", "Solutions for institutions", R.drawable.ic_doc, Color(0xFF6F9572), Color(0xFFEBF3E9), listOf("Schools", "Hotels", "Markets and estates"))
 )
 
-private val tabNames = listOf("Home", "Explore", "Bookings", "Updates", "Profile")
+private val tabNames = listOf("Home", "Services", "Bookings", "Green Map", "Profile")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,58 +141,51 @@ private fun NettioSplash(done: () -> Unit) {
     }
 }
 
-@Composable
-private fun NettioWelcome(done: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().background(Canvas).padding(horizontal = 26.dp, vertical = 30.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text("NETTIO", color = Forest, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.fillMaxWidth().height(270.dp).clip(RoundedCornerShape(34.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFFE4F3E8), Color(0xFFE5EFFB), Color(0xFFFFF0E3)))),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(painterResource(R.drawable.ic_logo), null, Modifier.size(150.dp), tint = Emerald)
-            }
-            Spacer(Modifier.height(30.dp))
-            Text("A simpler way to care for your space.", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            Text("Cleaning, laundry, waste collection and equipment rental — all in one place.", fontSize = 15.sp, lineHeight = 23.sp, color = Muted, textAlign = TextAlign.Center)
-        }
-        Button(
-            onClick = done,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Text("Let's get started", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(10.dp))
-            Icon(Icons.Default.ArrowForward, null)
-        }
-    }
-}
+
 
 @Composable
-private fun Main() {
+private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrationHandled: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<ServiceCategory?>(null) }
     var bookingCategory by remember { mutableStateOf<ServiceCategory?>(null) }
-    var serviceArea by rememberSaveable { mutableStateOf("Select your area") }
+    val appPrefs = remember { context.getSharedPreferences("nettio", android.content.Context.MODE_PRIVATE) }
+    var serviceArea by rememberSaveable {
+        mutableStateOf(appPrefs.getString("preferred_city", "Select your area") ?: "Select your area")
+    }
     var showAreaPicker by remember { mutableStateOf(false) }
 
     var signedIn by remember { mutableStateOf(NettioApi.hasSavedSession(context)) }
     var showLogin by remember { mutableStateOf(false) }
-    var showRegister by remember { mutableStateOf(false) }
+    var showRegister by remember { mutableStateOf(openRegistrationInitially) }
     var showPartnerWorkspace by remember { mutableStateOf(false) }
-    var loginPhone by rememberSaveable { mutableStateOf("+237") }
+    var loginIdentifier by rememberSaveable { mutableStateOf("") }
     var loginPassword by rememberSaveable { mutableStateOf("") }
     var loginBusy by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf("") }
     var customerName by rememberSaveable { mutableStateOf("Nettio customer") }
+    var customerEmail by rememberSaveable { mutableStateOf("") }
+    var customerCity by rememberSaveable { mutableStateOf("") }
     var customerPhone by rememberSaveable { mutableStateOf("") }
+    var showEditProfile by remember { mutableStateOf(false) }
+    var profileBusy by remember { mutableStateOf(false) }
+    var profileError by remember { mutableStateOf("") }
+    var showSupport by remember { mutableStateOf(false) }
+    var supportBusy by remember { mutableStateOf(false) }
+    var supportError by remember { mutableStateOf("") }
+    var showPreferences by remember { mutableStateOf(false) }
+    var appLanguage by rememberSaveable { mutableStateOf(appPrefs.getString("language", "en") ?: "en") }
+    var notificationsEnabled by rememberSaveable { mutableStateOf(appPrefs.getBoolean("notifications_enabled", true)) }
+
+    var mapReports by remember { mutableStateOf(emptyList<NettioEnvironmentReport>()) }
+    var mapLoading by remember { mutableStateOf(false) }
+    var mapError by remember { mutableStateOf("") }
+    var mapReloadKey by remember { mutableIntStateOf(0) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var reportBusy by remember { mutableStateOf(false) }
+    var reportError by remember { mutableStateOf("") }
+    var showNotifications by remember { mutableStateOf(false) }
 
     var bookings by remember { mutableStateOf(emptyList<NettioBooking>()) }
     var bookingsLoading by remember { mutableStateOf(false) }
@@ -221,8 +214,8 @@ private fun Main() {
         }
     }
 
-    LaunchedEffect(selectedTab, signedIn, notificationsReloadKey) {
-        if (selectedTab == 3 && signedIn) {
+    LaunchedEffect(showNotifications, signedIn, notificationsReloadKey) {
+        if (showNotifications && signedIn) {
             notificationsLoading = true
             notificationsError = ""
             try {
@@ -235,6 +228,38 @@ private fun Main() {
                 notificationsLoading = false
             }
         }
+    }
+
+    LaunchedEffect(signedIn) {
+        if (signedIn) {
+            try {
+                val profile = NettioApi.customerProfile(context)
+                customerName = profile.fullName
+                customerEmail = profile.email
+                customerCity = profile.city
+                customerPhone = profile.phone ?: ""
+            } catch (_: Exception) {
+                // Retain the last known identity while session recovery is attempted.
+            }
+        }
+    }
+
+    LaunchedEffect(selectedTab, mapReloadKey) {
+        if (selectedTab == 3) {
+            mapLoading = true
+            mapError = ""
+            try {
+                mapReports = NettioApi.communityMapReports(context)
+            } catch (error: Exception) {
+                mapError = error.message ?: "The Green Map could not be loaded. Check your connection and retry."
+            } finally {
+                mapLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(openRegistrationInitially) {
+        if (openRegistrationInitially) onInitialRegistrationHandled()
     }
 
     Box(Modifier.fillMaxSize().background(Canvas).safeDrawingPadding()) {
@@ -251,7 +276,7 @@ private fun Main() {
                     onExplore = { selectedTab = 1 },
                     onOpenCategory = { selectedCategory = it },
                     onBookings = { selectedTab = 2 },
-                    onUpdates = { selectedTab = 3 },
+                    onUpdates = { showNotifications = true },
                     onProfile = { selectedTab = 4 }
                 )
                 1 -> ExploreScreen(onOpenCategory = { selectedCategory = it })
@@ -274,53 +299,30 @@ private fun Main() {
                         soft = Color(0xFFE8F1FC)
                     )
                 }
-                3 -> if (signedIn) {
-                    NotificationListScreen(
-                        notifications = notifications,
-                        loading = notificationsLoading,
-                        error = notificationsError,
-                        onRetry = { notificationsReloadKey++ },
-                        onRead = { id ->
-                            scope.launch {
-                                try {
-                                    NettioApi.markNotificationRead(context, id)
-                                    notificationsReloadKey++
-                                } catch (error: Exception) {
-                                    notificationsError = error.message ?: "Unable to update notification."
-                                }
-                            }
-                        },
-                        onReadAll = {
-                            scope.launch {
-                                try {
-                                    NettioApi.markAllNotificationsRead(context)
-                                    notificationsReloadKey++
-                                } catch (error: Exception) {
-                                    notificationsError = error.message ?: "Unable to update notifications."
-                                }
-                            }
-                        },
-                        onExplore = { selectedTab = 1 }
-                    )
-                } else {
-                    EmptyStateScreen(
-                        icon = R.drawable.ic_pin,
-                        title = "Sign in to see your updates",
-                        message = "Booking, payment and provider updates will appear here.",
-                        buttonText = "Sign in",
-                        onAction = { showLogin = true },
-                        accent = Color(0xFF9A73D2),
-                        soft = Color(0xFFF1EAFB)
-                    )
-                }
+                3 -> GreenMapScreen(
+                    reports = mapReports,
+                    loading = mapLoading,
+                    error = mapError,
+                    city = if (customerCity.isNotBlank()) customerCity else serviceArea,
+                    signedIn = signedIn,
+                    onRefresh = { mapReloadKey++ },
+                    onReport = { showReportDialog = true },
+                    onSignIn = { showLogin = true }
+                )
                 else -> if (signedIn && showPartnerWorkspace) {
                     NettioPartnerWorkspace(onBack = { showPartnerWorkspace = false })
                 } else {
                     ProfileScreen(
                         signedIn = signedIn,
                         customerName = customerName,
+                        customerEmail = customerEmail,
+                        customerCity = customerCity,
                         customerPhone = customerPhone,
                         onSignIn = { showLogin = true },
+                        onEditProfile = { showEditProfile = true; profileError = "" },
+                        onChooseCity = { showAreaPicker = true },
+                        onSupport = { showSupport = true; supportError = "" },
+                        onPreferences = { showPreferences = true },
                         onOpenPartnerWorkspace = { showPartnerWorkspace = true },
                         onSignOut = {
                             scope.launch {
@@ -328,6 +330,8 @@ private fun Main() {
                                 signedIn = false
                                 showPartnerWorkspace = false
                                 customerName = "Nettio customer"
+                                customerEmail = ""
+                                customerCity = ""
                                 customerPhone = ""
                                 bookings = emptyList()
                                 selectedTab = 0
@@ -348,11 +352,11 @@ private fun Main() {
 
     if (showLogin) {
         CustomerLoginDialog(
-            phone = loginPhone,
+            identifier = loginIdentifier,
             password = loginPassword,
             busy = loginBusy,
             error = loginError,
-            onPhoneChange = { loginPhone = it; loginError = "" },
+            onIdentifierChange = { loginIdentifier = it; loginError = "" },
             onPasswordChange = { loginPassword = it; loginError = "" },
             onDismiss = { if (!loginBusy) showLogin = false },
             onRegister = {
@@ -368,9 +372,11 @@ private fun Main() {
                 loginError = ""
                 scope.launch {
                     try {
-                        val customer = NettioApi.login(context, loginPhone, loginPassword)
+                        val customer = NettioApi.login(context, loginIdentifier, loginPassword)
                         customerName = customer.fullName
-                        customerPhone = customer.phone
+                        customerEmail = customer.email
+                        customerCity = customer.city
+                        customerPhone = customer.phone ?: ""
                         signedIn = true
                         showLogin = false
                         loginPassword = ""
@@ -390,7 +396,9 @@ private fun Main() {
             onDismiss = { showRegister = false },
             onRegistered = { customer ->
                 customerName = customer.fullName
-                customerPhone = customer.phone
+                customerEmail = customer.email
+                customerCity = customer.city
+                customerPhone = customer.phone ?: ""
                 signedIn = true
                 showRegister = false
                 loginPassword = ""
@@ -424,8 +432,156 @@ private fun Main() {
     if (showAreaPicker) {
         AreaPickerDialog(
             currentArea = serviceArea,
-            onChoose = { serviceArea = it; showAreaPicker = false },
+            onChoose = {
+                serviceArea = it
+                if (customerCity.isBlank()) customerCity = it.substringBefore(" - ").substringBefore(",")
+                showAreaPicker = false
+            },
             onDismiss = { showAreaPicker = false }
+        )
+    }
+
+    if (showReportDialog) {
+        EnvironmentReportDialog(
+            busy = reportBusy,
+            error = reportError,
+            onDismiss = { if (!reportBusy) showReportDialog = false },
+            onSubmit = { type, title, description, address ->
+                reportBusy = true
+                reportError = ""
+                scope.launch {
+                    try {
+                        NettioApi.submitEnvironmentReport(context, type, title, description, address, null, null)
+                        showReportDialog = false
+                        mapReloadKey++
+                    } catch (error: Exception) {
+                        reportError = error.message ?: "Your report could not be submitted."
+                    } finally {
+                        reportBusy = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (showEditProfile) {
+        CustomerProfileDialog(
+            email = customerEmail,
+            initialName = customerName,
+            initialCity = customerCity,
+            initialPhone = customerPhone,
+            busy = profileBusy,
+            error = profileError,
+            onDismiss = { if (!profileBusy) showEditProfile = false },
+            onSave = { name, city, phone ->
+                profileBusy = true
+                profileError = ""
+                scope.launch {
+                    try {
+                        val updated = NettioApi.updateCustomerProfile(context, name, city, phone)
+                        customerName = updated.fullName
+                        customerCity = updated.city
+                        customerPhone = updated.phone ?: ""
+                        showEditProfile = false
+                    } catch (error: Exception) {
+                        profileError = error.message ?: "Your profile could not be saved."
+                    } finally {
+                        profileBusy = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (showSupport) {
+        SupportTicketDialog(
+            busy = supportBusy,
+            error = supportError,
+            onDismiss = { if (!supportBusy) showSupport = false },
+            onSubmit = { category, subject, message ->
+                if (!signedIn) {
+                    showSupport = false
+                    showLogin = true
+                } else {
+                    supportBusy = true
+                    supportError = ""
+                    scope.launch {
+                        try {
+                            NettioApi.createSupportTicket(context, category, subject, message)
+                            showSupport = false
+                        } catch (error: Exception) {
+                            supportError = error.message ?: "Your support request could not be sent."
+                        } finally {
+                            supportBusy = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (showPreferences) {
+        AppPreferencesDialog(
+            language = appLanguage,
+            notificationsEnabled = notificationsEnabled,
+            onDismiss = { showPreferences = false },
+            onSave = { language, enabled ->
+                appLanguage = language
+                notificationsEnabled = enabled
+                appPrefs.edit().putString("language", language).putBoolean("notifications_enabled", enabled).apply()
+                showPreferences = false
+            }
+        )
+    }
+
+    if (showNotifications) {
+        AlertDialog(
+            onDismissRequest = { showNotifications = false },
+            title = { Text("Your updates", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!signedIn) {
+                        Text("Sign in to see booking, payment and provider updates.", color = Muted, fontSize = 12.sp)
+                    } else if (notificationsLoading) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else if (notifications.isEmpty()) {
+                        Text(notificationsError.ifBlank { "You're all caught up. Updates will appear here when something changes." }, color = Muted, fontSize = 12.sp)
+                    } else {
+                        notifications.forEach { item ->
+                            Column(Modifier.fillMaxWidth().background(if (item.isRead) Color(0xFFF6F8F6) else Color(0xFFEAF3EF), RoundedCornerShape(12.dp)).padding(12.dp)) {
+                                Text(item.title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(item.body, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                                if (!item.isRead) TextButton(onClick = {
+                                    scope.launch {
+                                        try { NettioApi.markNotificationRead(context, item.id); notificationsReloadKey++ }
+                                        catch (error: Exception) { notificationsError = error.message ?: "Unable to update this notification." }
+                                    }
+                                }) { Text("Mark as read") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    if (signedIn && notifications.any { !it.isRead }) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                try { NettioApi.markAllNotificationsRead(context); notificationsReloadKey++ }
+                                catch (error: Exception) { notificationsError = error.message ?: "Unable to update notifications." }
+                            }
+                        }) { Text("Mark all read") }
+                    }
+                    TextButton(onClick = {
+                        if (!signedIn) showLogin = true
+                        showNotifications = false
+                    }) { Text(if (signedIn) "Close" else "Sign in") }
+                }
+            },
+            shape = RoundedCornerShape(22.dp)
         )
     }
 }
