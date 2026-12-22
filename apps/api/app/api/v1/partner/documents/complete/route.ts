@@ -30,13 +30,29 @@ export async function POST(request: Request) {
       `insert into public.partner_documents
         (partner_id,document_type,storage_key,original_filename,mime_type,file_size_bytes,review_status)
        values($1,$2,$3,$4,$5,$6,'pending_review')
+       on conflict(storage_key) do nothing
        returning id,partner_id,document_type,original_filename,mime_type,file_size_bytes,review_status,created_at`,
       [token.partnerId, token.documentType, token.storageKey, token.filename, token.mimeType, token.size]
     );
-    return withCors(request, Response.json({
-      data: result.rows[0],
-      notice: "Document uploaded successfully and submitted for Nettio staff review."
-    }, { status: 201 }));
+    if (result.rowCount === 1) {
+      return withCors(request, Response.json({
+        data: result.rows[0],
+        notice: "Document uploaded successfully and submitted for Nettio staff review."
+      }, { status: 201 }));
+    }
+    const existing = await getServerPool().query(
+      `select id,partner_id,document_type,original_filename,mime_type,file_size_bytes,review_status,created_at
+         from public.partner_documents where partner_id=$1 and storage_key=$2 limit 1`,
+      [token.partnerId, token.storageKey]
+    );
+    if (existing.rowCount === 1) {
+      return withCors(request, Response.json({
+        data: existing.rows[0],
+        meta: { idempotentReplay: true },
+        notice: "This document was already submitted for review."
+      }));
+    }
+    throw new Error("Document registration conflict.");
   } catch {
     return withCors(request, jsonError("The uploaded file could not be verified or recorded. Please try again.", 503, "DOCUMENT_CONFIRMATION_FAILED"));
   }
