@@ -3,7 +3,7 @@ plugins {
 }
 val nettioApiBaseUrl = providers.gradleProperty("NETTIO_API_BASE_URL")
   .orElse(providers.environmentVariable("NETTIO_API_BASE_URL"))
-  .orElse("https://nettio-api-git-feat-platform-api-admin-areniq.vercel.app")
+  .orElse("https://nettio-api-git-feat-customer-email-profile-green-map-areniq.vercel.app")
   .get()
 
 android {
