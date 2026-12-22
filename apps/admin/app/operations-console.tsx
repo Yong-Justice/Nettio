@@ -1,0 +1,560 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiRequest, formatDate, formatXaf, NettioApiError } from "@/lib/api-client";
+import { authClient } from "@/lib/auth-client";
+
+type Staff = {
+  id: string; email: string; name: string; role: string;
+  twoFactorEnabled: boolean; mustEnroll2FA: boolean; permissions: string[];
+};
+type Overview = {
+  active_services: number; active_areas: number; published_prices: number;
+  pending_partners: number; open_orders: number; open_dispatch: number; pending_agents: number;
+};
+type Row = Record<string, unknown>;
+type NavItem = { key: string; label: string; permission: string; section?: string };
+
+const navGroups: { label: string; items: NavItem[] }[] = [
+  { label: "Workspace", items: [
+    { key: "overview", label: "Overview", permission: "dashboard.view" },
+    { key: "bookings", label: "Bookings", permission: "bookings.view", section: "bookings" },
+    { key: "dispatch", label: "Dispatch board", permission: "dispatch.view", section: "dispatch" },
+    { key: "customers", label: "Customers & support", permission: "customers.view", section: "customers" }
+  ]},
+  { label: "Partner network", items: [
+    { key: "partners", label: "Partners", permission: "partners.view", section: "partners" },
+    { key: "agents", label: "Field agents", permission: "agents.view", section: "agents" }
+  ]},
+  { label: "Services", items: [
+    { key: "services", label: "Service catalogue", permission: "services.view", section: "services" },
+    { key: "areas", label: "Service areas", permission: "areas.view", section: "areas" },
+    { key: "pricing", label: "Pricing rules", permission: "pricing.view", section: "pricing" },
+    { key: "waste", label: "Waste collection", permission: "waste.view", section: "waste" },
+    { key: "contracts", label: "Cleaning & contracts", permission: "contracts.view", section: "contracts" },
+    { key: "laundry", label: "Laundry operations", permission: "laundry.view", section: "laundry" },
+    { key: "rentals", label: "Equipment rental", permission: "rentals.view", section: "rentals" }
+  ]},
+  { label: "Commerce & finance", items: [
+    { key: "products", label: "Products & suppliers", permission: "products.view", section: "products" },
+    { key: "payments", label: "Payments & payouts", permission: "payments.view", section: "payments" }
+  ]},
+  { label: "Control", items: [
+    { key: "staff", label: "Staff & access", permission: "staff.view", section: "staff" },
+    { key: "audit", label: "Audit trail", permission: "audit.view", section: "audit" }
+  ]}
+];
+
+const sectionTitles: Record<string, { title: string; description: string }> = {
+  bookings: { title: "Bookings", description: "Requests received from customers, with honest fulfilment and payment status." },
+  dispatch: { title: "Dispatch board", description: "Provider offers, acceptance windows, escalation and live assignments." },
+  customers: { title: "Customers & support", description: "Customer accounts, recent activity and support follow-up." },
+  partners: { title: "Partners", description: "Independent service businesses and providers in the Nettio network." },
+  agents: { title: "Field agents", description: "Verified pickup, delivery and field operations personnel." },
+  services: { title: "Service catalogue", description: "All services offered on the marketplace, in English and French." },
+  areas: { title: "Service areas", description: "The neighborhoods where Nettio is currently accepting service requests." },
+  pricing: { title: "Pricing rules", description: "Area-specific XAF prices, minimum fees and publication controls." },
+  waste: { title: "Waste collection", description: "One-off jobs, recurring plans, larger loads and disposal records." },
+  contracts: { title: "Cleaning & contracts", description: "Home, commercial, event and institutional cleaning requests." },
+  laundry: { title: "Laundry operations", description: "Intake, item counts, weight, custody, quality checks and return delivery." },
+  rentals: { title: "Equipment rental", description: "Partner-owned equipment, availability, deposits and rental bookings." },
+  products: { title: "Products & suppliers", description: "Supplier stock checks, Nettio retail prices and procurement records." },
+  payments: { title: "Payments & payouts", description: "Payment status and provider reconciliation. Sensitive actions are restricted." },
+  staff: { title: "Staff & access", description: "Staff accounts, roles, invitations and two-factor security." },
+  audit: { title: "Audit trail", description: "A traceable record of privileged actions and access decisions." }
+};
+
+const columns: Record<string, { key: string; label: string; type?: "date" | "money" | "status" | "phone" }[]> = {
+  bookings: [
+    { key: "booking_reference", label: "Reference" }, { key: "service_name", label: "Service" },
+    { key: "city", label: "City" }, { key: "neighborhood", label: "Area" },
+    { key: "total_xaf", label: "Customer total", type: "money" }, { key: "status", label: "Status", type: "status" },
+    { key: "created_at", label: "Received", type: "date" }
+  ],
+  dispatch: [
+    { key: "service_name", label: "Service" }, { key: "booking_reference", label: "Booking" },
+    { key: "city", label: "City" }, { key: "neighborhood", label: "Area" },
+    { key: "active_offers", label: "Active offers" }, { key: "matching_radius_km", label: "Radius (km)" },
+    { key: "status", label: "Dispatch status", type: "status" }, { key: "created_at", label: "Created", type: "date" }
+  ],
+  customers: [
+    { key: "full_name", label: "Customer" }, { key: "phone", label: "Phone", type: "phone" },
+    { key: "created_at", label: "Joined", type: "date" }
+  ],
+  partners: [
+    { key: "display_name", label: "Partner" }, { key: "partner_type", label: "Partner type" },
+    { key: "phone", label: "Phone", type: "phone" }, { key: "verification_status", label: "Verification", type: "status" },
+    { key: "operating_status", label: "Operations", type: "status" }, { key: "completed_jobs", label: "Jobs" },
+    { key: "created_at", label: "Registered", type: "date" }
+  ],
+  agents: [
+    { key: "display_name", label: "Agent" }, { key: "phone", label: "Phone", type: "phone" },
+    { key: "transport_mode", label: "Transport" }, { key: "verification_status", label: "Verification", type: "status" },
+    { key: "operating_status", label: "Availability", type: "status" }, { key: "created_at", label: "Registered", type: "date" }
+  ],
+  services: [
+    { key: "name_en", label: "Service (EN)" }, { key: "name_fr", label: "Service (FR)" },
+    { key: "division", label: "Division" }, { key: "unit", label: "Pricing unit" },
+    { key: "is_active", label: "Published", type: "status" }, { key: "sort_order", label: "Order" }
+  ],
+  areas: [
+    { key: "city", label: "City" }, { key: "neighborhood", label: "Neighborhood" },
+    { key: "service_radius_km", label: "Radius (km)" }, { key: "is_active", label: "Live", type: "status" }
+  ],
+  pricing: [
+    { key: "name_en", label: "Service" }, { key: "city", label: "City" },
+    { key: "neighborhood", label: "Area" }, { key: "unit_price_xaf", label: "Price", type: "money" },
+    { key: "min_fee_xaf", label: "Minimum fee", type: "money" }, { key: "available", label: "Available", type: "status" },
+    { key: "published", label: "Published", type: "status" }
+  ],
+  waste: [
+    { key: "service_scope", label: "Scope" }, { key: "frequency", label: "Frequency" },
+    { key: "quantity_units", label: "Quantity" }, { key: "customer_price_xaf", label: "Customer fee", type: "money" },
+    { key: "partner_payout_xaf", label: "Partner payout", type: "money" }, { key: "status", label: "Status", type: "status" },
+    { key: "next_pickup_at", label: "Next pickup", type: "date" }
+  ],
+  contracts: [
+    { key: "customer_organization", label: "Customer / organisation" }, { key: "service_scope", label: "Scope" },
+    { key: "site_address", label: "Site" }, { key: "quote_xaf", label: "Quote", type: "money" },
+    { key: "status", label: "Status", type: "status" }, { key: "starts_at", label: "Start date", type: "date" }
+  ],
+  laundry: [
+    { key: "intake_code", label: "Intake code" }, { key: "item_count", label: "Items" },
+    { key: "weight_kg", label: "Weight (kg)" }, { key: "custody_state", label: "Custody", type: "status" },
+    { key: "received_at", label: "Received", type: "date" }, { key: "completed_at", label: "Completed", type: "date" }
+  ],
+  rentals: [
+    { key: "equipment_name", label: "Equipment" }, { key: "equipment_category", label: "Category" },
+    { key: "condition_status", label: "Condition", type: "status" },
+    { key: "rental_price_xaf", label: "Daily price", type: "money" }, { key: "deposit_xaf", label: "Deposit", type: "money" }
+  ],
+  products: [
+    { key: "sku", label: "SKU" }, { key: "name_en", label: "Product" },
+    { key: "name_fr", label: "Nom" }, { key: "category", label: "Category" },
+    { key: "nettio_retail_price_xaf", label: "Retail price", type: "money" }, { key: "is_published", label: "Published", type: "status" }
+  ],
+  payments: [
+    { key: "reference", label: "Payment reference" }, { key: "provider", label: "Provider" },
+    { key: "amount_xaf", label: "Amount", type: "money" }, { key: "status", label: "Status", type: "status" },
+    { key: "order_id", label: "Order ID" }
+  ],
+  staff: [
+    { key: "display_name", label: "Staff member" }, { key: "email", label: "Work email" },
+    { key: "role", label: "Role" }, { key: "status", label: "Access", type: "status" },
+    { key: "must_enroll_2fa", label: "2FA setup required", type: "status" },
+    { key: "last_login_at", label: "Last sign-in", type: "date" }
+  ],
+  audit: [
+    { key: "created_at", label: "Time", type: "date" }, { key: "actor_role", label: "Role" },
+    { key: "action", label: "Action" }, { key: "resource_type", label: "Record type" },
+    { key: "resource_id", label: "Record ID" }, { key: "outcome", label: "Outcome", type: "status" }
+  ]
+};
+
+const descriptions: Record<string, string> = {
+  overview: "A live operating view of service coverage, orders and the partner network.",
+  bookings: "Requests received from customers. A received request is not a provider confirmation.",
+  dispatch: "See which providers were offered a job, response deadlines and the next dispatch step.",
+  customers: "Customer records and service history are available to authorised support staff.",
+  partners: "Keep independent service providers verified, available and accountable.",
+  agents: "Manage trusted field agents and the movement of customer property.",
+  services: "Maintain the bilingual catalogue. Do not publish services without local partner capacity.",
+  areas: "Control the cities and neighborhoods where customers can place paid service requests.",
+  pricing: "Prices are in XAF and should reflect verified partner costs, platform fees and fulfilment costs.",
+  waste: "Manage one-off pickups, recurring schedules, commercial routes and lawful disposal records.",
+  contracts: "Scope office, institutional, event and ceremony work before confirming a quote.",
+  laundry: "Track item counts, weights and every pickup, provider handover and return.",
+  rentals: "List partner-owned equipment and track inspection, condition and deposits.",
+  products: "Nettio can source products after a customer order; supplier availability must be confirmed.",
+  payments: "Payment status is reconciled from provider webhooks, never from a customer redirect alone.",
+  staff: "Staff invitations are single-use. Every account must enrol in authenticator-app 2FA.",
+  audit: "Privileged actions are recorded for accountability and investigation."
+};
+
+function safeText(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function StatusTag({ value }: { value: unknown }) {
+  const text = safeText(value).replace(/_/g, " ");
+  const v = text.toLowerCase();
+  const state = ["active","verified","successful","completed","delivered","available","published","true","success"].includes(v)
+    ? "good"
+    : ["pending","pending review","received","finding provider","in progress","offered","review","paused","needs confirmation","false"].includes(v)
+      ? "waiting"
+      : ["failed","rejected","suspended","cancelled","disputed","denied"].includes(v) ? "bad" : "neutral";
+  return <span className={`status-tag ${state}`}>{text}</span>;
+}
+
+function CellValue({ row, column }: { row: Row; column: { key: string; label: string; type?: string } }) {
+  const value = row[column.key];
+  if (column.type === "status") return <StatusTag value={value} />;
+  if (column.type === "date") return <span className="table-muted">{formatDate(value)}</span>;
+  if (column.type === "money") return <span className="money-cell">{formatXaf(value)}</span>;
+  if (column.type === "phone") return <span className="mono-cell">{safeText(value)}</span>;
+  if (column.key === "division" || column.key === "partner_type" || column.key === "service_scope" || column.key === "role") {
+    return <span>{safeText(value).replace(/_/g, " ")}</span>;
+  }
+  return <span>{safeText(value)}</span>;
+}
+
+export default function OperationsConsole() {
+  const [staff, setStaff] = useState<Staff | null>(null);
+  const [section, setSection] = useState("overview");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteRole, setInviteRole] = useState("support");
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ data: { staff: Staff } }>("/api/v1/admin/me")
+      .then((response) => {
+        if (!active) return;
+        const person = response.data.staff;
+        setStaff(person);
+        if (!person.twoFactorEnabled || person.mustEnroll2FA) {
+          window.location.replace("/security/two-factor");
+        }
+      })
+      .catch((cause) => {
+        if (!active) return;
+        if (cause instanceof NettioApiError && cause.status === 401) window.location.replace("/login");
+        else if (cause instanceof NettioApiError && cause.status === 403) window.location.replace("/login");
+        else setError(cause instanceof Error ? cause.message : "Unable to verify staff access.");
+        setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const loadSection = useCallback(async () => {
+    if (!staff || !staff.twoFactorEnabled || staff.mustEnroll2FA) return;
+    setLoading(true);
+    setError("");
+    try {
+      if (section === "overview") {
+        const result = await apiRequest<{ data: Overview }>("/api/v1/admin/overview");
+        setOverview(result.data);
+        const recent = await apiRequest<{ data: Row[] }>("/api/v1/admin/data?section=bookings");
+        setRows(recent.data.slice(0, 8));
+      } else {
+        const result = await apiRequest<{ data: Row[] }>(`/api/v1/admin/data?section=${encodeURIComponent(section)}`);
+        setRows(result.data ?? []);
+      }
+    } catch (cause) {
+      if (cause instanceof NettioApiError && cause.status === 401) window.location.replace("/login");
+      else if (cause instanceof NettioApiError && cause.status === 428) window.location.replace("/security/two-factor");
+      else setError(cause instanceof Error ? cause.message : "Unable to load this workspace section.");
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [staff, section, refreshKey]);
+
+  useEffect(() => { void loadSection(); }, [loadSection]);
+
+  const activeItem = navGroups.flatMap((group) => group.items).find((item) => item.key === section);
+  const title = section === "overview" ? "Overview" : sectionTitles[section]?.title ?? "Workspace";
+  const filteredRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return rows;
+    return rows.filter((row) => Object.values(row).some((value) => safeText(value).toLowerCase().includes(term)));
+  }, [rows, search]);
+  const visibleGroups = navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => staff?.permissions.includes(item.permission))
+  })).filter((group) => group.items.length > 0);
+
+  async function signOut() {
+    await authClient.signOut();
+    window.location.replace("/login");
+  }
+
+  async function inviteStaff(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setInviteBusy(true); setNotice(""); setError("");
+    try {
+      const result = await apiRequest<{ data: { inviteUrl: string } }>("/api/v1/admin/staff/invitations", {
+        method: "POST",
+        body: JSON.stringify({ email: inviteEmail, name: inviteName, role: inviteRole })
+      });
+      setInviteUrl(result.data.inviteUrl);
+      setInviteEmail(""); setInviteName("");
+      setNotice("Invitation created. Copy the link now; it is shown only once.");
+      void loadSection();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to create invitation.");
+    } finally { setInviteBusy(false); }
+  }
+
+  async function partnerApproval(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    try {
+      await apiRequest(`/api/v1/admin/partners/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ verification_status: "verified", operating_status: "paused", accepting_jobs: false })
+      });
+      setNotice("Partner verified. It remains paused until coverage, availability and pricing are configured.");
+      void loadSection();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Partner update failed."); }
+  }
+
+  async function toggleService(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    try {
+      await apiRequest("/api/v1/admin/services", {
+        method: "PATCH",
+        body: JSON.stringify({
+          id, name_en: row.name_en, name_fr: row.name_fr,
+          description_en: row.description_en ?? "", description_fr: row.description_fr ?? "",
+          is_active: row.is_active !== true, sort_order: Number(row.sort_order ?? 100)
+        })
+      });
+      setNotice(row.is_active === true ? "Service hidden from the public catalogue." : "Service is active in the catalogue.");
+      void loadSection();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Service update failed."); }
+  }
+
+  function selectSection(key: string) {
+    setSection(key); setSearch(""); setError(""); setNotice(""); setInviteUrl("");
+    setInviteOpen(false); setMobileMenu(false);
+  }
+
+  const navLabel = (key: string) => navGroups.flatMap((g) => g.items).find((i) => i.key === key)?.label ?? "Overview";
+
+  return (
+    <div className="ops-shell">
+      <aside className={`ops-sidebar ${mobileMenu ? "ops-sidebar-open" : ""}`}>
+        <div className="ops-brand">
+          <div className="ops-brand-symbol">n</div>
+          <div className="ops-brand-type"><strong>nettio</strong><small>OPERATIONS</small></div>
+          <button className="ops-close" onClick={() => setMobileMenu(false)} aria-label="Close navigation">×</button>
+        </div>
+        <div className="ops-workspace-switch"><span className="workspace-pulse" /> Cameroon operations <span className="switch-arrow">⌄</span></div>
+        <nav className="ops-navigation">
+          {visibleGroups.map((group) => (
+            <div className="ops-nav-group" key={group.label}>
+              <p>{group.label}</p>
+              {group.items.map((item) => (
+                <button key={item.key} className={section === item.key ? "ops-nav-link active" : "ops-nav-link"} onClick={() => selectSection(item.key)}>
+                  <span className={`nav-glyph glyph-${item.key}`} aria-hidden="true">{navGlyph(item.key)}</span>
+                  <span>{item.label}</span>
+                  {item.key === "partners" && overview?.pending_partners ? <em>{overview.pending_partners}</em> : null}
+                  {item.key === "dispatch" && overview?.open_dispatch ? <em>{overview.open_dispatch}</em> : null}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="ops-sidebar-foot">
+          <div className="staff-avatar">{staff?.name?.slice(0,1).toUpperCase() ?? "N"}</div>
+          <div className="staff-identity"><strong>{staff?.name ?? "Nettio staff"}</strong><small>{staff?.role?.replace(/_/g, " ") ?? "Authorised access"}</small></div>
+          <button className="signout-mini" onClick={signOut} title="Sign out" aria-label="Sign out">↗</button>
+        </div>
+      </aside>
+
+      {mobileMenu && <button className="ops-scrim" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
+
+      <main className="ops-main">
+        <header className="ops-topbar">
+          <div className="ops-top-left">
+            <button className="ops-menu-button" onClick={() => setMobileMenu(true)} aria-label="Open navigation">☰</button>
+            <div className="ops-breadcrumb"><span>Workspace</span><i>/</i><strong>{title}</strong></div>
+          </div>
+          <div className="ops-top-right">
+            <span className="ops-environment"><i /> Connected · Preview</span>
+            <span className="ops-timezone">Africa / Douala</span>
+            <div className="ops-top-user"><span className="staff-avatar small">{staff?.name?.slice(0,1).toUpperCase() ?? "N"}</span><span>{staff?.name}</span></div>
+          </div>
+        </header>
+
+        <div className="ops-content">
+          <div className="ops-page-heading">
+            <div>
+              <div className="ops-eyebrow">NETTIO · CONTROL ROOM</div>
+              <h1>{title}</h1>
+              <p>{section === "overview" ? descriptions.overview : descriptions[section] ?? "Manage Nettio operations and service configuration."}</p>
+            </div>
+            <div className="ops-page-actions">
+              {section === "staff" && staff?.permissions.includes("staff.manage") &&
+                <button className="button-primary compact" onClick={() => { setInviteOpen((v) => !v); setInviteUrl(""); }}>+ Invite staff</button>}
+              {section === "areas" && staff?.permissions.includes("areas.manage") &&
+                <button className="button-primary compact" onClick={() => setNotice("Use the service-area form below to add a location.")}>+ Add area</button>}
+              <button className="button-quiet compact" onClick={() => setRefreshKey((v) => v + 1)}>↻ Refresh</button>
+            </div>
+          </div>
+
+          {error && <div className="ops-alert error"><strong>Unable to complete request</strong><span>{error}</span><button onClick={() => setError("")}>×</button></div>}
+          {notice && <div className="ops-alert success"><span>{notice}</span><button onClick={() => setNotice("")}>×</button></div>}
+
+          {section === "overview" ? (
+            <OverviewPanel
+              overview={overview}
+              rows={rows}
+              loading={loading}
+              onOpen={(value) => selectSection(value)}
+            />
+          ) : (
+            <section className="ops-workspace-panel">
+              <div className="table-toolbar">
+                <div className="table-toolbar-left">
+                  <strong>{navLabel(section)}</strong>
+                  <span>{filteredRows.length} records</span>
+                </div>
+                <div className="table-toolbar-right">
+                  <label className="table-search">
+                    <span aria-hidden="true">⌕</span>
+                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search this view…" />
+                    {search && <button onClick={() => setSearch("")} aria-label="Clear search">×</button>}
+                  </label>
+                  <button className="button-quiet compact" onClick={() => setRefreshKey((v) => v + 1)}>Refresh data</button>
+                </div>
+              </div>
+
+              {section === "staff" && inviteOpen && staff?.permissions.includes("staff.manage") && (
+                <form className="inline-invite-form" onSubmit={inviteStaff}>
+                  <div><label>Full name</label><input required value={inviteName} onChange={(e) => setInviteName(e.target.value)} placeholder="Staff member" /></div>
+                  <div><label>Work email</label><input required type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="name@company.com" /></div>
+                  <div><label>Role</label><select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+                    {["admin","operations_manager","dispatcher","finance_admin","support","sales","inventory_manager","moderator","marketing","auditor","laundry_manager","cleaning_manager","rental_manager","catalogue_manager","partner_manager","collector","field_agent"].map((role) => <option key={role} value={role}>{role.replace(/_/g, " ")}</option>)}
+                  </select></div>
+                  <button className="button-primary compact" type="submit" disabled={inviteBusy}>{inviteBusy ? "Creating…" : "Create invite"}</button>
+                  {inviteUrl && <div className="invite-link-result"><span>One-time invitation link</span><code>{inviteUrl}</code><button type="button" className="button-quiet compact" onClick={() => navigator.clipboard.writeText(inviteUrl)}>Copy link</button></div>}
+                </form>
+              )}
+
+              <DataTable
+                section={section}
+                rows={filteredRows}
+                loading={loading}
+                permissions={staff?.permissions ?? []}
+                onApprovePartner={partnerApproval}
+                onToggleService={toggleService}
+              />
+
+              <div className="table-footer">
+                <span>Data is served from Nettio's private API.</span>
+                <span>Amounts are XAF · Times are Africa/Douala</span>
+              </div>
+            </section>
+          )}
+
+          <footer className="ops-footer">
+            <span>NETTIO OPERATIONS</span>
+            <span>Secure staff session · Two-factor enabled</span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function navGlyph(key: string): string {
+  const glyphs: Record<string,string> = {
+    overview:"⌂",bookings:"▤",dispatch:"↗",customers:"◎",partners:"◉",agents:"⇢",
+    services:"≡",areas:"⌖",pricing:"₣",waste:"♻",contracts:"▧",laundry:"▱",
+    rentals:"⚒",products:"▣",payments:"↔",staff:"♙",audit:"≣"
+  };
+  return glyphs[key] ?? "·";
+}
+
+function OverviewPanel({ overview, rows, loading, onOpen }: { overview: Overview | null; rows: Row[]; loading: boolean; onOpen: (section: string) => void }) {
+  const metrics = [
+    { label: "Active services", value: overview?.active_services ?? "—", action: "services" },
+    { label: "Live service areas", value: overview?.active_areas ?? "—", action: "areas" },
+    { label: "Published prices", value: overview?.published_prices ?? "—", action: "pricing" },
+    { label: "Open bookings", value: overview?.open_orders ?? "—", action: "bookings" },
+    { label: "Dispatch to review", value: overview?.open_dispatch ?? "—", action: "dispatch" },
+    { label: "Partners awaiting review", value: overview?.pending_partners ?? "—", action: "partners" }
+  ];
+  return (
+    <div className="overview-layout">
+      <div className="metric-strip">
+        {metrics.map((metric) => (
+          <button className="metric-strip-item" key={metric.label} onClick={() => onOpen(metric.action)}>
+            <span>{metric.label}</span><strong>{metric.value}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="overview-columns">
+        <section className="ops-workspace-panel overview-table-panel">
+          <div className="panel-heading-inline">
+            <div><h2>Recent bookings</h2><p>Latest customer requests and their current state</p></div>
+            <button className="button-text" onClick={() => onOpen("bookings")}>View all →</button>
+          </div>
+          <DataTable section="bookings" rows={rows} loading={loading} permissions={[]} compact />
+        </section>
+        <aside className="ops-side-rail">
+          <section className="ops-workspace-panel rail-panel">
+            <div className="panel-heading-inline"><div><h2>Needs attention</h2><p>Items requiring an operator</p></div></div>
+            <AttentionRow label="Partner verification" value={overview?.pending_partners} onClick={() => onOpen("partners")} />
+            <AttentionRow label="Dispatch requests" value={overview?.open_dispatch} onClick={() => onOpen("dispatch")} />
+            <AttentionRow label="Field agent checks" value={overview?.pending_agents} onClick={() => onOpen("agents")} />
+          </section>
+          <section className="ops-note-panel">
+            <span className="note-kicker">OPERATING RULE</span>
+            <p>A request is not provider-confirmed until a verified partner accepts it. Keep customer updates honest and timestamps visible.</p>
+          </section>
+          <section className="ops-workspace-panel rail-panel">
+            <div className="panel-heading-inline"><div><h2>Service coverage</h2><p>Launch configuration</p></div></div>
+            <div className="coverage-line"><span>Active catalogue</span><strong>{overview?.active_services ?? "—"}</strong></div>
+            <div className="coverage-line"><span>Areas activated</span><strong>{overview?.active_areas ?? "—"}</strong></div>
+            <div className="coverage-line"><span>Published area prices</span><strong>{overview?.published_prices ?? "—"}</strong></div>
+            <button className="button-text rail-link" onClick={() => onOpen("areas")}>Manage coverage →</button>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function AttentionRow({ label, value, onClick }: { label: string; value?: number; onClick: () => void }) {
+  return <button className="attention-row" onClick={onClick}><span>{label}</span><strong>{value ?? "—"}</strong><i>›</i></button>;
+}
+
+function DataTable({
+  section, rows, loading, permissions, compact = false, onApprovePartner, onToggleService
+}: {
+  section: string; rows: Row[]; loading: boolean; permissions: string[]; compact?: boolean;
+  onApprovePartner?: (row: Row) => void; onToggleService?: (row: Row) => void;
+}) {
+  const configured = columns[section] ?? [];
+  const visibleColumns = compact ? configured.slice(0, 6) : configured;
+  const canApprove = permissions.includes("partners.verify");
+  const canEditServices = permissions.includes("services.manage");
+
+  if (loading) return <div className="table-state">Loading operational records…</div>;
+  if (!rows.length) return <div className="table-empty"><strong>No records yet</strong><span>When Nettio has records in this section, they will appear here.</span></div>;
+
+  return (
+    <div className="table-scroll">
+      <table className={compact ? "ops-table compact" : "ops-table"}>
+        <thead><tr>{visibleColumns.map((column) => <th key={column.key}>{column.label}</th>)}{!compact && ((section==="partners"&&canApprove)||(section==="services"&&canEditServices)) ? <th className="actions-col">Action</th> : null}</tr></thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={String(row.id ?? row.booking_reference ?? row.intake_code ?? index)}>
+              {visibleColumns.map((column) => <td key={column.key}><CellValue row={row} column={column} /></td>)}
+              {!compact && section==="partners" && canApprove ? <td className="actions-cell">{row.verification_status==="pending_review" ? <button className="row-action" onClick={() => onApprovePartner?.(row)}>Verify partner</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section==="services" && canEditServices ? <td className="actions-cell"><button className="row-action" onClick={() => onToggleService?.(row)}>{row.is_active===true ? "Hide service" : "Publish service"}</button></td> : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
