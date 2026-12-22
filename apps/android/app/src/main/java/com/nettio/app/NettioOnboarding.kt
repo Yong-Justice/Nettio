@@ -271,7 +271,7 @@ fun NettioWelcome(
                     Text("→", fontSize = 18.sp)
                 }
                 TextButton(
-                    onClick = { onComplete(selectedServices.toList(), city, false) },
+                    onClick = { onComplete(selectedServices.toList(), city, customerType, frequency, false) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Explore Nettio first", color = Color(0xFF718078))
