@@ -65,6 +65,13 @@ export async function POST(request: Request) {
   if (!amount || currency !== "XAF" || !providerId && !providerReference && !referenceFromMeta) {
     return Response.json({ received: true, processed: false, reason: "missing_or_invalid_transaction_fields" }, { status: 202 });
   }
+  let providerVerified: Record<string, unknown> | null = null;
+  if (eventType === "transaction.success") {
+    if (!providerId) return Response.json({ received: true, processed: false, reason: "missing_transaction_id" }, { status: 202 });
+    providerVerified = await verifySasPayTransaction(providerId);
+    if (!providerVerified) return Response.json({ received: false, processed: false, reason: "provider_verification_unavailable" }, { status: 503 });
+  }
+  const correlationDescription = description || String(providerVerified?.description ?? "");
 
   const client = await getServerPool().connect();
   try {
@@ -80,7 +87,7 @@ export async function POST(request: Request) {
         order by checkout_created_at desc nulls last
         limit 1
         for update`,
-      [referenceFromMeta, providerId, providerReference, description]
+      [referenceFromMeta, providerId, providerReference, correlationDescription]
     );
     if (paymentResult.rowCount !== 1) {
       await client.query("rollback");
@@ -108,7 +115,7 @@ export async function POST(request: Request) {
         await client.query("rollback");
         return Response.json({ received: true, processed: false, reason: "provider_not_successful_or_missing_id" }, { status: 202 });
       }
-      const verified = await verifySasPayTransaction(providerId);
+      const verified = providerVerified;
       if (!verified) {
         await client.query("rollback");
         return Response.json({ received: false, processed: false, reason: "provider_verification_unavailable" }, { status: 503 });
