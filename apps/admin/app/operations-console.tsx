@@ -226,6 +226,34 @@ export default function OperationsConsole() {
   const [inviteRole, setInviteRole] = useState("support");
   const [inviteUrl, setInviteUrl] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [areaFormOpen, setAreaFormOpen] = useState(false);
+  const [areaCity, setAreaCity] = useState("");
+  const [areaNeighborhood, setAreaNeighborhood] = useState("");
+  const [areaRadius, setAreaRadius] = useState("3");
+  const [areaLat, setAreaLat] = useState("");
+  const [areaLng, setAreaLng] = useState("");
+  const [areaActive, setAreaActive] = useState(false);
+  const [priceFormOpen, setPriceFormOpen] = useState(false);
+  const [dispatchFormOpen, setDispatchFormOpen] = useState(false);
+  const [serviceOptions, setServiceOptions] = useState<Row[]>([]);
+  const [areaOptions, setAreaOptions] = useState<Row[]>([]);
+  const [priceService, setPriceService] = useState("");
+  const [priceArea, setPriceArea] = useState("");
+  const [priceValue, setPriceValue] = useState("");
+  const [priceMinFee, setPriceMinFee] = useState("0");
+  const [priceBasis, setPriceBasis] = useState("unit");
+  const [priceAvailable, setPriceAvailable] = useState(false);
+  const [pricePublished, setPricePublished] = useState(false);
+  const [policyService, setPolicyService] = useState("");
+  const [policyArea, setPolicyArea] = useState("");
+  const [policyFirstRadius, setPolicyFirstRadius] = useState("3");
+  const [policyMaxRadius, setPolicyMaxRadius] = useState("12");
+  const [policyTimeout, setPolicyTimeout] = useState("180");
+  const [policyRounds, setPolicyRounds] = useState("5");
+  const [policyStep, setPolicyStep] = useState("2");
+  const [policyBuffer, setPolicyBuffer] = useState("10");
+  const [policyAuto, setPolicyAuto] = useState(false);
+  const [formBusy, setFormBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -289,6 +317,93 @@ export default function OperationsConsole() {
   async function signOut() {
     await authClient.signOut();
     window.location.replace("/login");
+  }
+
+  async function loadServiceAreaOptions() {
+    const [services, areas] = await Promise.all([
+      apiRequest<{data: Row[]}>("/api/v1/admin/data?section=services"),
+      apiRequest<{data: Row[]}>("/api/v1/admin/data?section=areas")
+    ]);
+    setServiceOptions(services.data ?? []);
+    setAreaOptions(areas.data ?? []);
+  }
+
+  async function openPriceForm() {
+    try {
+      await loadServiceAreaOptions();
+      setPriceFormOpen(true);
+      setError("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load service and area options."); }
+  }
+
+  async function openDispatchForm() {
+    try {
+      await loadServiceAreaOptions();
+      setDispatchFormOpen(true);
+      setError("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load dispatch scopes."); }
+  }
+
+  async function submitArea(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (formBusy) return;
+    setFormBusy(true); setError("");
+    try {
+      await apiRequest("/api/v1/admin/areas", {
+        method: "POST",
+        body: JSON.stringify({
+          city: areaCity.trim(), neighborhood: areaNeighborhood.trim(),
+          service_radius_km: Number(areaRadius), is_active: areaActive,
+          center_latitude: areaLat.trim() ? Number(areaLat) : null,
+          center_longitude: areaLng.trim() ? Number(areaLng) : null
+        })
+      });
+      setNotice(areaActive ? "Service area saved and activated. Publish prices before taking paid bookings." : "Service area saved as inactive.");
+      setAreaCity(""); setAreaNeighborhood(""); setAreaRadius("3"); setAreaLat(""); setAreaLng("");
+      setAreaActive(false); setAreaFormOpen(false); void loadSection();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Service area could not be saved."); }
+    finally { setFormBusy(false); }
+  }
+
+  async function submitPrice(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (formBusy) return;
+    setFormBusy(true); setError("");
+    try {
+      await apiRequest("/api/v1/admin/pricing", {
+        method: "PUT",
+        body: JSON.stringify({
+          service_id: priceService, area_id: priceArea,
+          unit_price_xaf: Number(priceValue), min_fee_xaf: Number(priceMinFee),
+          pricing_basis: priceBasis, available: priceAvailable, published: pricePublished
+        })
+      });
+      setNotice(pricePublished && priceAvailable ? "Area price saved and published." : "Area price saved but remains unpublished or unavailable.");
+      setPriceFormOpen(false); setPriceValue(""); setPriceMinFee("0"); setPricePublished(false); setPriceAvailable(false);
+      void loadSection();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Price could not be saved."); }
+    finally { setFormBusy(false); }
+  }
+
+  async function submitDispatchPolicy(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (formBusy) return;
+    setFormBusy(true); setError("");
+    try {
+      await apiRequest("/api/v1/admin/dispatch/policies", {
+        method: "PUT",
+        body: JSON.stringify({
+          service_id: policyService || null, area_id: policyArea || null,
+          first_offer_radius_km: Number(policyFirstRadius), max_radius_km: Number(policyMaxRadius),
+          offer_timeout_seconds: Number(policyTimeout), max_offer_rounds: Number(policyRounds),
+          escalation_radius_step_km: Number(policyStep), eta_buffer_minutes: Number(policyBuffer),
+          auto_dispatch_enabled: policyAuto
+        })
+      });
+      setNotice(policyAuto ? "Dispatch rule saved with automatic dispatch enabled." : "Dispatch rule saved. Automatic dispatch remains off; operators can advance offers manually.");
+      setDispatchFormOpen(false); void loadSection();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Dispatch policy could not be saved."); }
+    finally { setFormBusy(false); }
   }
 
   async function inviteStaff(event: React.FormEvent<HTMLFormElement>) {
@@ -419,7 +534,11 @@ export default function OperationsConsole() {
               {section === "staff" && staff?.permissions.includes("staff.manage") &&
                 <button className="button-primary compact" onClick={() => { setInviteOpen((v) => !v); setInviteUrl(""); }}>+ Invite staff</button>}
               {section === "areas" && staff?.permissions.includes("areas.manage") &&
-                <button className="button-primary compact" onClick={() => setNotice("Use the service-area form below to add a location.")}>+ Add area</button>}
+                <button className="button-primary compact" onClick={() => setAreaFormOpen((v) => !v)}>+ Add area</button>}
+              {section === "pricing" && staff?.permissions.includes("pricing.manage") &&
+                <button className="button-primary compact" onClick={() => void openPriceForm()}>+ Add price</button>}
+              {section === "dispatch_policies" && staff?.permissions.includes("dispatch.manage") &&
+                <button className="button-primary compact" onClick={() => void openDispatchForm()}>+ Configure rule</button>}
               <button className="button-quiet compact" onClick={() => setRefreshKey((v) => v + 1)}>↻ Refresh</button>
             </div>
           </div>
@@ -460,6 +579,55 @@ export default function OperationsConsole() {
                   </select></div>
                   <button className="button-primary compact" type="submit" disabled={inviteBusy}>{inviteBusy ? "Creating…" : "Create invite"}</button>
                   {inviteUrl && <div className="invite-link-result"><span>One-time invitation link</span><code>{inviteUrl}</code><button type="button" className="button-quiet compact" onClick={() => navigator.clipboard.writeText(inviteUrl)}>Copy link</button></div>}
+                </form>
+              )}
+
+              {section === "areas" && areaFormOpen && staff?.permissions.includes("areas.manage") && (
+                <form className="admin-edit-form" onSubmit={submitArea}>
+                  <div className="admin-edit-heading"><strong>New service area</strong><span>Activation is optional. A paid service area also needs published service prices.</span></div>
+                  <div className="admin-form-grid four">
+                    <label>City<input required maxLength={100} value={areaCity} onChange={(e) => setAreaCity(e.target.value)} placeholder="Douala" /></label>
+                    <label>Neighborhood<input required maxLength={120} value={areaNeighborhood} onChange={(e) => setAreaNeighborhood(e.target.value)} placeholder="Akwa" /></label>
+                    <label>Coverage radius (km)<input type="number" min="0.5" max="100" step="0.5" required value={areaRadius} onChange={(e) => setAreaRadius(e.target.value)} /></label>
+                    <label>Centre latitude (optional)<input inputMode="decimal" value={areaLat} onChange={(e) => setAreaLat(e.target.value)} placeholder="4.0511" /></label>
+                    <label>Centre longitude (optional)<input inputMode="decimal" value={areaLng} onChange={(e) => setAreaLng(e.target.value)} placeholder="9.7679" /></label>
+                    <label className="form-check"><input type="checkbox" checked={areaActive} onChange={(e) => setAreaActive(e.target.checked)} /> Activate customer bookings in this area</label>
+                    <div className="admin-form-actions"><button className="button-primary compact" disabled={formBusy}>{formBusy ? "Saving…" : "Save service area"}</button><button type="button" className="button-quiet compact" onClick={() => setAreaFormOpen(false)}>Cancel</button></div>
+                  </div>
+                </form>
+              )}
+
+              {section === "pricing" && priceFormOpen && staff?.permissions.includes("pricing.manage") && (
+                <form className="admin-edit-form" onSubmit={submitPrice}>
+                  <div className="admin-edit-heading"><strong>Area-specific service price</strong><span>Set the verified Nettio customer price in FCFA. Do not publish a rate until partner cost and fulfilment are confirmed.</span></div>
+                  <div className="admin-form-grid four">
+                    <label>Service<select required value={priceService} onChange={(e) => setPriceService(e.target.value)}><option value="">Choose service</option>{serviceOptions.map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.name_en)} / {String(row.name_fr)}</option>)}</select></label>
+                    <label>Service area<select required value={priceArea} onChange={(e) => setPriceArea(e.target.value)}><option value="">Choose active area</option>{areaOptions.filter((row) => row.is_active === true).map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.city)} — {String(row.neighborhood)}</option>)}</select></label>
+                    <label>Unit price (FCFA)<input type="number" min="1" step="1" required value={priceValue} onChange={(e) => setPriceValue(e.target.value)} /></label>
+                    <label>Minimum fee (FCFA)<input type="number" min="0" step="1" required value={priceMinFee} onChange={(e) => setPriceMinFee(e.target.value)} /></label>
+                    <label>Pricing basis<select value={priceBasis} onChange={(e) => setPriceBasis(e.target.value)}>{["unit","session","hour","kg","item","pickup","quote","day","task","route","bin"].map((value) => <option key={value}>{value}</option>)}</select></label>
+                    <label className="form-check"><input type="checkbox" checked={priceAvailable} onChange={(e) => setPriceAvailable(e.target.checked)} /> Available for booking</label>
+                    <label className="form-check"><input type="checkbox" checked={pricePublished} onChange={(e) => setPricePublished(e.target.checked)} /> Publish customer-facing rate</label>
+                    <div className="admin-form-actions"><button className="button-primary compact" disabled={formBusy}>{formBusy ? "Saving…" : "Save price"}</button><button type="button" className="button-quiet compact" onClick={() => setPriceFormOpen(false)}>Cancel</button></div>
+                  </div>
+                </form>
+              )}
+
+              {section === "dispatch_policies" && dispatchFormOpen && staff?.permissions.includes("dispatch.manage") && (
+                <form className="admin-edit-form" onSubmit={submitDispatchPolicy}>
+                  <div className="admin-edit-heading"><strong>Dispatch rule</strong><span>Rules can be scoped to a service, area or both. Automatic dispatch starts disabled.</span></div>
+                  <div className="admin-form-grid four">
+                    <label>Service scope<select value={policyService} onChange={(e) => setPolicyService(e.target.value)}><option value="">All services</option>{serviceOptions.map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.name_en)}</option>)}</select></label>
+                    <label>Area scope<select value={policyArea} onChange={(e) => setPolicyArea(e.target.value)}><option value="">All areas</option>{areaOptions.map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.city)} — {String(row.neighborhood)}</option>)}</select></label>
+                    <label>First radius (km)<input type="number" min="0.5" max="100" step="0.5" required value={policyFirstRadius} onChange={(e) => setPolicyFirstRadius(e.target.value)} /></label>
+                    <label>Maximum radius (km)<input type="number" min="0.5" max="100" step="0.5" required value={policyMaxRadius} onChange={(e) => setPolicyMaxRadius(e.target.value)} /></label>
+                    <label>Partner response time (sec)<input type="number" min="30" max="1800" step="15" required value={policyTimeout} onChange={(e) => setPolicyTimeout(e.target.value)} /></label>
+                    <label>Maximum offer rounds<input type="number" min="1" max="20" step="1" required value={policyRounds} onChange={(e) => setPolicyRounds(e.target.value)} /></label>
+                    <label>Radius escalation step (km)<input type="number" min="0.5" max="20" step="0.5" required value={policyStep} onChange={(e) => setPolicyStep(e.target.value)} /></label>
+                    <label>ETA safety buffer (min)<input type="number" min="0" max="120" step="1" required value={policyBuffer} onChange={(e) => setPolicyBuffer(e.target.value)} /></label>
+                    <label className="form-check"><input type="checkbox" checked={policyAuto} onChange={(e) => setPolicyAuto(e.target.checked)} /> Enable automatic dispatch</label>
+                    <div className="admin-form-actions"><button className="button-primary compact" disabled={formBusy}>{formBusy ? "Saving…" : "Save dispatch rule"}</button><button type="button" className="button-quiet compact" onClick={() => setDispatchFormOpen(false)}>Cancel</button></div>
+                  </div>
                 </form>
               )}
 
