@@ -15,7 +15,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   await client.query("begin");
   const result=await client.query(
    `select x.id,x.request_id,x.status,x.expires_at,d.order_id,d.status as request_status,
-           p.id as partner_id,p.owner_user_id,p.active_jobs,p.service_capacity
+           p.id as partner_id,p.owner_user_id,p.active_jobs,p.service_capacity,p.verification_status,p.operating_status,p.accepting_jobs
       from public.dispatch_offers x
       join public.dispatch_requests d on d.id=x.request_id
       join public.partner_profiles p on p.id=x.partner_id
@@ -37,6 +37,12 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
    outcome="declined";
    await client.query("commit");
   }else{
+   if(row.verification_status!=="verified"||row.operating_status!=="active"||row.accepting_jobs!==true){
+    await client.query("update public.dispatch_offers set status='declined',responded_at=now(),response_source='system' where id=$1",[id]);
+    outcome="declined";
+    await client.query("commit");
+    return withCors(request,jsonError("Your partner status changed before acceptance. This offer has been released to the next provider.",409,"PARTNER_NO_LONGER_ACCEPTING"));
+   }
    if(Number(row.active_jobs)>=Number(row.service_capacity)){
     await client.query("update public.dispatch_offers set status='declined',responded_at=now(),response_source='partner_app' where id=$1",[id]);
     await client.query("commit");
