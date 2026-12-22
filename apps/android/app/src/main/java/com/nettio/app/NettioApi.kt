@@ -856,6 +856,42 @@ object NettioApi {
         )
     }
 
+    suspend fun myEnvironmentReports(context: Context): List<NettioEnvironmentReport> {
+        val response = request(context, "/api/v1/customer/environment/reports")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val lat = item.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
+                val lng = item.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
+                add(NettioEnvironmentReport(
+                    id = item.optString("id"),
+                    title = item.optString("title"),
+                    reportType = item.optString("report_type"),
+                    status = item.optString("status"),
+                    description = item.optString("description"),
+                    address = item.optString("address_text"),
+                    latitude = lat,
+                    longitude = lng,
+                    city = "",
+                    neighborhood = ""
+                ))
+            }
+        }
+    }
+
+    suspend fun createSupportTicket(context: Context, category: String, subject: String, message: String) {
+        request(
+            context,
+            "/api/v1/customer/support/tickets",
+            method = "POST",
+            body = JSONObject()
+                .put("category", category)
+                .put("subject", subject.trim())
+                .put("message", message.trim())
+        )
+    }
+
     suspend fun logout(context: Context) {
         try { request(context, "/api/v1/customer/auth/logout", method = "POST", body = JSONObject()) }
         catch (_: Exception) { }
