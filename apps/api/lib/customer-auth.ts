@@ -1,11 +1,18 @@
 import {
   createHash, createHmac, randomBytes, randomInt, scrypt as scryptCallback,
-  timingSafeEqual, isIP
+  timingSafeEqual
 } from "node:crypto";
-import { promisify } from "node:util";
+import { isIP } from "node:net";
 import { getServerPool, jsonError } from "@/lib/server-db";
 
-const scrypt = promisify(scryptCallback);
+function scryptAsync(password: string, salt: Buffer, keyLength: number, options: { N: number; r: number; p: number }): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scryptCallback(password, salt, keyLength, options, (error, derivedKey) => {
+      if (error) reject(error);
+      else resolve(derivedKey);
+    });
+  });
+}
 const PHONE_RE = /^\+237[26][0-9]{8}$/;
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REFRESH_TTL_DAYS = 30;
@@ -28,7 +35,7 @@ function safeEqual(a: Buffer, b: Buffer): boolean {
 export async function hashCustomerPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   const cost = 16384, blockSize = 8, parallel = 1;
-  const derived = await scrypt(password, salt, 64, { N: cost, r: blockSize, p: parallel }) as Buffer;
+  const derived = await scryptAsync(password, salt, 64, { N: cost, r: blockSize, p: parallel }) as Buffer;
   return `scrypt$${cost}$${blockSize}$${parallel}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
 }
 
@@ -39,7 +46,7 @@ export async function verifyCustomerPassword(password: string, encoded: string):
     const cost=Number(n), blockSize=Number(r), parallel=Number(p);
     if (cost !== 16384 || blockSize !== 8 || parallel !== 1) return false;
     const salt=Buffer.from(saltText,"base64url"), expected=Buffer.from(hashText,"base64url");
-    const actual=await scrypt(password,salt,expected.length,{N:cost,r:blockSize,p:parallel}) as Buffer;
+    const actual=await scryptAsync(password,salt,expected.length,{N:cost,r:blockSize,p:parallel}) as Buffer;
     return safeEqual(actual,expected);
   } catch { return false; }
 }
@@ -109,7 +116,7 @@ async function createCustomerSession(
   const refreshToken=randomBytes(48).toString("base64url");
   const refreshHash=sha256(refreshToken);
   const expiresAt=new Date(Date.now()+REFRESH_TTL_DAYS*24*60*60*1000);
-  const forwarded=(request.headers.get("x-forwarded-for")??"").split(",")[0].trim();
+  const forwarded=(request.headers.get("x-real-ip")??request.headers.get("cf-connecting-ip")??"").trim();
   const ip=isIP(forwarded)?forwarded:null;
   const userAgent=(request.headers.get("user-agent")??"").slice(0,512);
   const inserted=await client.query(
