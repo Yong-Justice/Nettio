@@ -61,18 +61,22 @@ private object NettioSessionVault {
         return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String): String? = try {
-        val combined = Base64.decode(value, Base64.NO_WRAP)
-        if (combined.size <= 12) return null
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            key(),
-            GCMParameterSpec(128, combined.copyOfRange(0, 12))
-        )
-        String(cipher.doFinal(combined.copyOfRange(12, combined.size)), Charsets.UTF_8)
-    } catch (_: Exception) {
-        null
+    private fun decrypt(value: String): String? {
+        return try {
+            val combined = Base64.decode(value, Base64.NO_WRAP)
+            if (combined.size <= 12) null
+            else {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    key(),
+                    GCMParameterSpec(128, combined.copyOfRange(0, 12))
+                )
+                String(cipher.doFinal(combined.copyOfRange(12, combined.size)), Charsets.UTF_8)
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun read(context: Context, name: String): String? {
