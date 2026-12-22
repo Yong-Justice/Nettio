@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -288,6 +289,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                     onExplore = { selectedTab = 1 },
                     onOpenCategory = { selectedCategory = it },
                     onBookings = { selectedTab = 2 },
+                    onGreenMap = { selectedTab = 3 },
                     onUpdates = { showNotifications = true },
                     onProfile = { selectedTab = 4 }
                 )
@@ -806,6 +808,7 @@ private fun HomeScreen(
     onExplore: () -> Unit,
     onOpenCategory: (ServiceCategory) -> Unit,
     onBookings: () -> Unit,
+    onGreenMap: () -> Unit,
     onUpdates: () -> Unit,
     onProfile: () -> Unit
 ) {
@@ -871,6 +874,26 @@ private fun HomeScreen(
             }
         }
         item {
+            Surface(
+                onClick = onGreenMap,
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFFE8F0FA),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFD6E4F5)), contentAlignment = Alignment.Center) {
+                        Text("🌱", fontSize = 23.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Green Map & community reports", color = Color(0xFF294D6B), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("See local issues. Share what needs attention.", color = Color(0xFF607B92), fontSize = 10.sp)
+                    }
+                    Icon(Icons.Default.ArrowForward, null, tint = Color(0xFF477FC2))
+                }
+            }
+        }
+        item {
             SectionHeading("Popular services", "See all", onExplore)
         }
         items((categories.size + 1) / 2) { rowIndex ->
@@ -895,7 +918,7 @@ private fun HomeScreen(
 private fun HeroBanner(onExplore: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF0F6849), Color(0xFF188A60), Color(0xFF4D9A79))))
+            .background(Brush.linearGradient(listOf(Color(0xFF244E70), Color(0xFF357D88), Color(0xFF668C79))))
     ) {
         Column(Modifier.padding(22.dp)) {
             Surface(color = White.copy(alpha = 0.16f), shape = RoundedCornerShape(30.dp)) {
@@ -908,9 +931,9 @@ private fun HeroBanner(onExplore: () -> Unit) {
             Spacer(Modifier.height(18.dp))
             Surface(onClick = onExplore, color = White, shape = RoundedCornerShape(14.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Explore services", color = Forest, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Explore services", color = Color(0xFF244E70), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Spacer(Modifier.width(10.dp))
-                    Icon(Icons.Default.ArrowForward, null, tint = Forest, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.ArrowForward, null, tint = Color(0xFF244E70), modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -1071,7 +1094,7 @@ private fun ExploreScreen(onOpenCategory: (ServiceCategory) -> Unit) {
             }
         }
         item {
-            Text("Nettio connects customers with independent service partners. Availability and booking will be added as the platform is connected.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("Nettio connects you with independent local service partners. Select a service to review its scope, local availability and booking options.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         }
     }
 }
