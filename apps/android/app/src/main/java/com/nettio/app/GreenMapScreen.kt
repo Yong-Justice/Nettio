@@ -163,6 +163,8 @@ private fun StatusPill(status: String) {
         "resolved" -> Triple("Resolved", Color(0xFF1F785C), Color(0xFFE6F3EE))
         "referred" -> Triple("Referred", Color(0xFF477FC2), Color(0xFFE9F0FA))
         "campaign" -> Triple("Campaign", Color(0xFF9A6D2C), Color(0xFFFAF0E2))
+        "closed" -> Triple("Closed", Color(0xFF59636E), Color(0xFFEFF1F3))
+        "rejected" -> Triple("Not accepted", Color(0xFF9D4741), Color(0xFFFFF0EF))
         else -> Triple("Under review", Color(0xFF6D7580), Color(0xFFF0F2F4))
     }
     Surface(color = bg, shape = RoundedCornerShape(30.dp)) {
