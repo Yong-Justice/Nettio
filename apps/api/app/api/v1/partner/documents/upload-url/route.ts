@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const documentTypes = new Set([
-  "national_id", "business_registration", "tax_document", "ni u", "insurance",
+  "national_id", "business_registration", "tax_document", "niu","ni u", "insurance",
   "waste_authorisation", "disposal_agreement", "equipment_proof", "other"
 ]);
 const mimeExtensions: Record<string, string> = {
