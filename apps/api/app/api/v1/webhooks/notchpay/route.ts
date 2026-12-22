@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   try { payload = JSON.parse(raw) as Record<string, unknown>; }
   catch { return jsonError("Invalid webhook payload.", 400, "INVALID_WEBHOOK_PAYLOAD"); }
 
-  const eventType = String(payload.type ?? "");
+  const eventType = String(payload.event ?? payload.type ?? "");
   const data = obj(payload.data);
   const nested = obj(data.transaction);
   const referenceValue = data.reference ?? nested.reference ?? payload.reference;
