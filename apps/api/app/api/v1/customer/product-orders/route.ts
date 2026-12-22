@@ -71,19 +71,22 @@ export async function POST(request:Request){
   if(delivery.rowCount!==1){await client.query("rollback");return withCors(request,jsonError("Delivery pricing has not been configured for this area yet. Contact Nettio before ordering.",409,"DELIVERY_PRICE_UNAVAILABLE"));}
   const ids=[...normalized.keys()];
   const catalogue=await client.query(
-   `select p.id,p.name_en,p.name_fr,p.nettio_retail_price_xaf,
-           min(sl.supplier_cost_xaf) as supplier_cost_xaf
+   `select p.id,p.name_en,p.name_fr,p.nettio_retail_price_xaf,stock.supplier_cost_xaf
       from public.catalog_products p
-      join public.supplier_listings sl on sl.product_id=p.id
-      join public.product_suppliers ps on ps.id=sl.supplier_id
+      cross join lateral (
+        select min(sl.supplier_cost_xaf) as supplier_cost_xaf
+          from public.supplier_listings sl
+          join public.product_suppliers ps on ps.id=sl.supplier_id
+         where sl.product_id=p.id
+           and ps.verification_status='verified'
+           and sl.availability_status='available'
+           and sl.last_confirmed_at>now()-interval '24 hours'
+      ) stock
      where p.id=any($1::uuid[]) and p.is_published=true
-       and ps.verification_status='verified'
-       and sl.availability_status='available'
-       and sl.last_confirmed_at>now()-interval '24 hours'
-     group by p.id
+       and stock.supplier_cost_xaf is not null
      for update of p`,[ids]
   );
-  if(catalogue.rowCount!==ids.length){await client.query("rollback");return withCors(request,jsonError("One or more products are unavailable or supplier stock needs reconfirmation. Refresh the catalogue.",409,"PRODUCT_STOCK_UNCONFIRMED"));}
+    if(catalogue.rowCount!==ids.length){await client.query("rollback");return withCors(request,jsonError("One or more products are unavailable or supplier stock needs reconfirmation. Refresh the catalogue.",409,"PRODUCT_STOCK_UNCONFIRMED"));}
   const map=new Map(catalogue.rows.map(x=>[x.id,x]));
   const lineItems=[...normalized.entries()].map(([id,quantity])=>{
    const p=map.get(id);const unit=Number(p.nettio_retail_price_xaf);
