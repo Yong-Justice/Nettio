@@ -3,7 +3,7 @@ import { getServerPool } from "@/lib/server-db";
 
 export type DispatchAdvanceResult =
   | { state: "active_offer"; requestId: string; offerId: string; partnerId: string; expiresAt: string; offerSequence: number; matchingRadiusKm: number; distanceM: number | null }
-  | { state: "waiting"; requestId: string; offerId: string; expiresAt: string; partnerId: string }
+  | { state: "waiting"; requestId: string; offerId: string; expiresAt: string; partnerId: string; offerSequence: number; matchingRadiusKm: number; distanceM: number | null }
   | { state: "unfilled"; requestId: string; message: string }
   | { state: "not_ready"; requestId: string; message: string }
   | { state: "not_found"; requestId: string };
@@ -108,7 +108,7 @@ export async function advanceDispatchRequest(requestId: string): Promise<Dispatc
         "left join lateral (select l.latitude,l.longitude from public.partner_location_updates l " +
         "where l.partner_id=p.id and l.expires_at>now() order by l.captured_at desc limit 1) loc on true " +
         "where p.verification_status='verified' and p.operating_status='active' and p.accepting_jobs=true " +
-        "and p.active_jobs<p.service_capacity and pcov.radius_km >= $6 " +
+        "and p.active_jobs<p.service_capacity " +
         "and not exists(select 1 from public.dispatch_offers prev where prev.request_id=$5 and prev.partner_id=p.id) " +
         "and (not exists(select 1 from public.partner_availability any_hours where any_hours.partner_id=p.id and any_hours.enabled=true) " +
         "or exists(select 1 from public.partner_availability hours where hours.partner_id=p.id and hours.enabled=true " +
