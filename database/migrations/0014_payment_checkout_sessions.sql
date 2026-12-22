@@ -9,5 +9,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS payments_provider_transaction_uidx
   ON public.payments(provider, provider_transaction_id)
   WHERE provider_transaction_id IS NOT NULL;
 
--- Payment webhook handlers execute this restricted SECURITY DEFINER function.
+-- Keep SECURITY DEFINER entry points callable only by the server-side roles.
+REVOKE ALL ON FUNCTION public.confirm_payment(text,text,text,integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.confirm_payment(text,text,text,integer) TO nettio_backend;
+REVOKE ALL ON FUNCTION public.create_order(uuid,uuid,numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.create_order(uuid,uuid,numeric) TO nettio_backend;
+-- Trigger functions do not need direct public invocation.
+REVOKE ALL ON FUNCTION public.create_dispatch_after_payment() FROM PUBLIC;
