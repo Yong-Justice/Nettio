@@ -14,7 +14,7 @@ android {
     targetSdk = 35
     versionCode = 2
     versionName = "0.2.0"
-    buildConfigField("String", "NETTIO_API_BASE_URL", "\\"$nettioApiBaseUrl\\"")
+    buildConfigField("String", "NETTIO_API_BASE_URL", "\"$nettioApiBaseUrl\"")
   }
   compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = "17" }
