@@ -18,6 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class NettioCustomer(val id: String, val fullName: String, val phone: String)
+data class NettioService(val id: String, val slug: String, val division: String, val nameEn: String, val nameFr: String, val unit: String)
+data class NettioArea(val id: String, val city: String, val neighborhood: String)
+data class NettioPrice(val slug: String, val nameEn: String, val city: String, val neighborhood: String, val unitPriceXaf: Int, val minFeeXaf: Int, val unit: String)
 data class NettioBooking(
     val id: String,
     val reference: String,
@@ -110,7 +113,7 @@ object NettioApi {
 
     private data class HttpResult(val status: Int, val body: JSONObject)
 
-    private fun execute(path: String, method: String, body: JSONObject?, bearer: String? = null): HttpResult {
+    private fun execute(path: String, method: String, body: JSONObject?, bearer: String? = null, extraHeaders: Map<String, String> = emptyMap()): HttpResult {
         val base = BASE_URL.trimEnd('/')
         if (!base.startsWith("https://")) throw IOException("Nettio's API address must use HTTPS.")
         val connection = (URL(base + path).openConnection() as HttpURLConnection).apply {
@@ -123,6 +126,7 @@ object NettioApi {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
             if (!bearer.isNullOrBlank()) setRequestProperty("Authorization", "Bearer " + bearer)
+            extraHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
         }
         try {
             if (body != null) connection.outputStream.use {
@@ -178,18 +182,19 @@ object NettioApi {
         path: String,
         method: String = "GET",
         body: JSONObject? = null,
-        authenticated: Boolean = true
+        authenticated: Boolean = true,
+        extraHeaders: Map<String, String> = emptyMap()
     ): JSONObject = withContext(Dispatchers.IO) {
         var token = if (authenticated) {
             accessToken ?: NettioSessionVault.read(context, "access")?.also { accessToken = it }
         } else null
 
-        var result = execute(path, method, body, token)
+        var result = execute(path, method, body, token, extraHeaders)
         if (authenticated && result.status == 401) {
             val refreshed = synchronized(sessionLock) { refreshSession(context) }
             if (refreshed) {
                 token = accessToken
-                result = execute(path, method, body, token)
+                result = execute(path, method, body, token, extraHeaders)
             }
         }
         if (result.status !in 200..299) throw IOException(errorMessage(result))
@@ -236,6 +241,147 @@ object NettioApi {
                 )
             }
         }
+    }
+
+    suspend fun services(context: Context): List<NettioService> {
+        val response = request(context, "/api/v1/services", authenticated = false)
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                add(NettioService(
+                    id = item.optString("id"),
+                    slug = item.optString("slug"),
+                    division = item.optString("division"),
+                    nameEn = item.optString("name_en"),
+                    nameFr = item.optString("name_fr"),
+                    unit = item.optString("unit")
+                ))
+            }
+        }
+    }
+
+    suspend fun areas(context: Context): List<NettioArea> {
+        val response = request(context, "/api/v1/areas", authenticated = false)
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                add(NettioArea(item.optString("id"), item.optString("city"), item.optString("neighborhood")))
+            }
+        }
+    }
+
+    suspend fun pricing(context: Context): List<NettioPrice> {
+        val response = request(context, "/api/v1/pricing", authenticated = false)
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                add(NettioPrice(
+                    slug = item.optString("slug"),
+                    nameEn = item.optString("name_en"),
+                    city = item.optString("city"),
+                    neighborhood = item.optString("neighborhood"),
+                    unitPriceXaf = item.optInt("unit_price_xaf"),
+                    minFeeXaf = item.optInt("min_fee_xaf"),
+                    unit = item.optString("unit")
+                ))
+            }
+        }
+    }
+
+    suspend fun requestSignupOtp(context: Context, phone: String) {
+        request(
+            context,
+            "/api/v1/customer/auth/otp/request",
+            method = "POST",
+            body = JSONObject().put("phone", phone.trim().replace(" ", "")).put("purpose", "signup"),
+            authenticated = false
+        )
+    }
+
+    suspend fun verifySignupOtp(context: Context, phone: String, code: String): String {
+        val response = request(
+            context,
+            "/api/v1/customer/auth/otp/verify",
+            method = "POST",
+            body = JSONObject().put("phone", phone.trim().replace(" ", "")).put("purpose", "signup").put("code", code.trim()),
+            authenticated = false
+        )
+        return response.optJSONObject("data")?.optString("verificationToken")
+            ?.takeIf { !it.isNullOrBlank() }
+            ?: throw IOException("The verification response did not contain a token.")
+    }
+
+    suspend fun register(
+        context: Context,
+        fullName: String,
+        phone: String,
+        password: String,
+        verificationToken: String
+    ): NettioCustomer {
+        val response = request(
+            context,
+            "/api/v1/customer/auth/register",
+            method = "POST",
+            body = JSONObject()
+                .put("full_name", fullName.trim())
+                .put("phone", phone.trim().replace(" ", ""))
+                .put("password", password)
+                .put("locale", "en")
+                .put("verification_token", verificationToken),
+            authenticated = false
+        )
+        persistSession(context, response)
+        val customer = response.optJSONObject("data")?.optJSONObject("customer")
+            ?: throw IOException("Customer details were missing from the registration response.")
+        return NettioCustomer(
+            id = customer.optString("id"),
+            fullName = customer.optString("fullName", fullName),
+            phone = customer.optString("phone", phone)
+        )
+    }
+
+    suspend fun createBooking(
+        context: Context,
+        serviceId: String,
+        areaId: String,
+        quantity: Double,
+        address: String,
+        notes: String,
+        provider: String,
+        email: String,
+        idempotencyKey: String
+    ): String {
+        val response = request(
+            context,
+            "/api/v1/customer/bookings",
+            method = "POST",
+            body = JSONObject()
+                .put("service_id", serviceId)
+                .put("area_id", areaId)
+                .put("quantity", quantity)
+                .put("address_text", address.trim())
+                .put("customer_notes", notes.trim())
+                .put("payment_provider", provider),
+            extraHeaders = mapOf("Idempotency-Key" to idempotencyKey)
+        )
+        return response.optJSONObject("data")?.optJSONObject("payment")?.optString("reference")
+            ?.takeIf { !it.isNullOrBlank() }
+            ?: throw IOException("Booking was created, but its payment reference was missing.")
+    }
+
+    suspend fun createCheckout(context: Context, paymentReference: String, email: String): String {
+        val response = request(
+            context,
+            "/api/v1/customer/payments/checkout",
+            method = "POST",
+            body = JSONObject().put("payment_reference", paymentReference).put("customer_email", email.trim())
+        )
+        return response.optJSONObject("data")?.optString("checkout_url")
+            ?.takeIf { !it.isNullOrBlank() }
+            ?: throw IOException("The payment provider did not return a checkout address.")
     }
 
     suspend fun logout(context: Context) {
