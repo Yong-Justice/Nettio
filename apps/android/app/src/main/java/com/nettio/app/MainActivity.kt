@@ -185,6 +185,7 @@ private fun Main() {
 
     var signedIn by remember { mutableStateOf(NettioApi.hasSavedSession(context)) }
     var showLogin by remember { mutableStateOf(false) }
+    var showRegister by remember { mutableStateOf(false) }
     var loginPhone by rememberSaveable { mutableStateOf("+237") }
     var loginPassword by rememberSaveable { mutableStateOf("") }
     var loginBusy by remember { mutableStateOf(false) }
@@ -297,6 +298,13 @@ private fun Main() {
             onPhoneChange = { loginPhone = it; loginError = "" },
             onPasswordChange = { loginPassword = it; loginError = "" },
             onDismiss = { if (!loginBusy) showLogin = false },
+            onRegister = {
+                if (!loginBusy) {
+                    showLogin = false
+                    showRegister = true
+                    loginError = ""
+                }
+            },
             onSubmit = {
                 if (loginBusy) return@CustomerLoginDialog
                 loginBusy = true
@@ -316,6 +324,20 @@ private fun Main() {
                         loginBusy = false
                     }
                 }
+            }
+        )
+    }
+
+    if (showRegister) {
+        NettioCustomerRegisterDialog(
+            onDismiss = { showRegister = false },
+            onRegistered = { customer ->
+                customerName = customer.fullName
+                customerPhone = customer.phone
+                signedIn = true
+                showRegister = false
+                loginPassword = ""
+                if (bookingCategory == null) selectedTab = 0
             }
         )
     }
@@ -360,6 +382,7 @@ private fun CustomerLoginDialog(
     onPhoneChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onDismiss: () -> Unit,
+    onRegister: () -> Unit,
     onSubmit: () -> Unit
 ) {
     AlertDialog(
@@ -385,10 +408,7 @@ private fun CustomerLoginDialog(
                     visualTransformation = PasswordVisualTransformation()
                 )
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                Text(
-                    "New account registration needs SMS verification. It will be enabled when Nettio's SMS provider is configured.",
-                    color = Muted, fontSize = 11.sp, lineHeight = 16.sp
-                )
+                Text("New to Nettio? Create an account with phone verification.", color = Muted, fontSize = 11.sp)
             }
         },
         confirmButton = {
@@ -397,7 +417,12 @@ private fun CustomerLoginDialog(
                 else Text("Sign in")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onRegister, enabled = !busy) { Text("Create account") }
+                TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+            }
+        },
         shape = RoundedCornerShape(22.dp),
         containerColor = White
     )
