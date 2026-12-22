@@ -12,6 +12,24 @@ function parseXaf(value: unknown): number | null {
   if (!Number.isFinite(amount) || amount < 1 || Math.floor(amount) !== amount || !Number.isSafeInteger(amount)) return null;
   return amount;
 }
+async function verifySasPayTransaction(id: string): Promise<Record<string, unknown> | null> {
+  const key = process.env.SASPAY_API_KEY ?? "";
+  const environment = (process.env.SASPAY_ENVIRONMENT ?? "sandbox").toLowerCase();
+  if (!key || (environment !== "sandbox" && environment !== "live")) return null;
+  if (environment === "sandbox" && !key.startsWith("sk_test")) return null;
+  if (environment === "live" && !key.startsWith("sk_live")) return null;
+  const base = environment === "sandbox" ? "https://sandbox-api.saspay.me/api/v1" : "https://api.saspay.me/api/v1";
+  const response = await fetch(base + "/transactions/" + encodeURIComponent(id) + "/", {
+    headers: { Authorization: "Bearer " + key },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) return null;
+  const raw = await response.text();
+  try {
+    const parsed = obj(JSON.parse(raw));
+    return obj(parsed.data ?? parsed);
+  } catch { return null; }
+}
 
 export async function POST(request: Request) {
   const secret = process.env.SASPAY_WEBHOOK_SIGNING_SECRET ?? "";
@@ -40,6 +58,7 @@ export async function POST(request: Request) {
   const providerId = typeof data.id === "string" ? data.id : "";
   const providerReference = typeof data.reference === "string" ? data.reference : "";
   const referenceFromMeta = typeof metadataReference === "string" ? metadataReference : "";
+  const description = typeof data.description === "string" ? data.description : "";
   const amount = parseXaf(data.amount);
   const currency = String(data.currency ?? "");
   const status = String(data.status ?? "").toUpperCase();
@@ -56,11 +75,12 @@ export async function POST(request: Request) {
         where provider='saspay'
           and (($1<>'' and reference=$1)
             or ($2<>'' and provider_transaction_id=$2)
-            or ($3<>'' and reference=$3))
+            or ($3<>'' and reference=$3)
+            or ($4<>'' and position(reference in $4)>0))
         order by checkout_created_at desc nulls last
         limit 1
         for update`,
-      [referenceFromMeta, providerId, providerReference]
+      [referenceFromMeta, providerId, providerReference, description]
     );
     if (paymentResult.rowCount !== 1) {
       await client.query("rollback");
@@ -84,14 +104,38 @@ export async function POST(request: Request) {
     }
 
     if (eventType === "transaction.success") {
-      if (status !== "SUCCESS") {
+      if (status !== "SUCCESS" || !providerId) {
         await client.query("rollback");
-        return Response.json({ received: true, processed: false, reason: "provider_not_successful" }, { status: 202 });
+        return Response.json({ received: true, processed: false, reason: "provider_not_successful_or_missing_id" }, { status: 202 });
       }
+      const verified = await verifySasPayTransaction(providerId);
+      if (!verified) {
+        await client.query("rollback");
+        return Response.json({ received: false, processed: false, reason: "provider_verification_unavailable" }, { status: 503 });
+      }
+      const verifiedAmount = parseXaf(verified.requested_amount);
+      const verifiedCurrency = String(verified.currency ?? "");
+      const verifiedStatus = String(verified.status ?? "").toUpperCase();
+      const verifiedType = String(verified.transaction_type ?? "").toUpperCase();
+      const verifiedDescription = String(verified.description ?? "");
+      if (verifiedStatus !== "SUCCESS" || verifiedType !== "PAIEMENT" ||
+          verifiedAmount !== Number(payment.amount_xaf) || verifiedCurrency !== "XAF" ||
+          !verifiedDescription.includes(payment.reference)) {
+        await client.query(
+          "update public.payments set status='review' where provider='saspay' and reference=$1 and status='pending'",
+          [payment.reference]
+        );
+        await client.query("commit");
+        return Response.json({ received: true, processed: false, reason: "provider_transaction_mismatch" });
+      }
+      await client.query(
+        "update public.payments set provider_transaction_id=$2 where provider='saspay' and reference=$1",
+        [payment.reference, providerId]
+      );
       await client.query("commit");
       const result = await getServerPool().query(
         "select public.confirm_payment('saspay',$1,$2,$3) as confirmed",
-        [eventId, payment.reference, amount]
+        [eventId, payment.reference, verifiedAmount]
       );
       return Response.json({ received: true, processed: result.rows[0]?.confirmed === true });
     }
