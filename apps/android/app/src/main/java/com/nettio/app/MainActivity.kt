@@ -102,13 +102,25 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 var showIntro by rememberSaveable { mutableStateOf(!prefs.getBoolean("seen", false)) }
                 var splash by rememberSaveable { mutableStateOf(true) }
+                var openRegistrationAfterOnboarding by rememberSaveable { mutableStateOf(false) }
                 Surface(Modifier.fillMaxSize(), color = Canvas) {
                     if (splash) NettioSplash { splash = false }
-                    else if (showIntro) NettioWelcome {
-                        prefs.edit().putBoolean("seen", true).apply()
-                        showIntro = false
+                    else if (showIntro) {
+                        NettioWelcome { selectedServices, selectedCity, createAccount ->
+                            prefs.edit()
+                                .putBoolean("seen", true)
+                                .putString("preferred_services", selectedServices.joinToString("|"))
+                                .putString("preferred_city", selectedCity)
+                                .apply()
+                            openRegistrationAfterOnboarding = createAccount
+                            showIntro = false
+                        }
+                    } else {
+                        Main(
+                            openRegistrationInitially = openRegistrationAfterOnboarding,
+                            onInitialRegistrationHandled = { openRegistrationAfterOnboarding = false }
+                        )
                     }
-                    else Main()
                 }
             }
         }
@@ -658,11 +670,11 @@ private fun NotificationListScreen(
 
 @Composable
 private fun CustomerLoginDialog(
-    phone: String,
+    identifier: String,
     password: String,
     busy: Boolean,
     error: String,
-    onPhoneChange: (String) -> Unit,
+    onIdentifierChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onRegister: () -> Unit,
@@ -673,14 +685,14 @@ private fun CustomerLoginDialog(
         title = { Text("Sign in to Nettio", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Use your verified Cameroon phone number and Nettio password.", color = Muted, fontSize = 12.sp)
+                Text("Sign in with your email address and password.", color = Muted, fontSize = 12.sp)
                 OutlinedTextField(
-                    value = phone,
-                    onValueChange = onPhoneChange,
+                    value = identifier,
+                    onValueChange = onIdentifierChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Phone number") },
-                    placeholder = { Text("+237 6XX XXX XXX") }
+                    label = { Text("Email address or phone number") },
+                    placeholder = { Text("you@example.com") }
                 )
                 OutlinedTextField(
                     value = password,
@@ -691,11 +703,11 @@ private fun CustomerLoginDialog(
                     visualTransformation = PasswordVisualTransformation()
                 )
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                Text("New to Nettio? Create an account with phone verification.", color = Muted, fontSize = 11.sp)
+                Text("Phone-based accounts can still sign in with the phone number they registered.", color = Muted, fontSize = 10.sp)
             }
         },
         confirmButton = {
-            Button(onClick = onSubmit, enabled = !busy && phone.isNotBlank() && password.isNotBlank()) {
+            Button(onClick = onSubmit, enabled = !busy && identifier.isNotBlank() && password.isNotBlank()) {
                 if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Text("Sign in")
             }
@@ -1111,8 +1123,14 @@ private fun EmptyStateScreen(
 private fun ProfileScreen(
     signedIn: Boolean,
     customerName: String,
+    customerEmail: String,
+    customerCity: String,
     customerPhone: String,
     onSignIn: () -> Unit,
+    onEditProfile: () -> Unit,
+    onChooseCity: () -> Unit,
+    onSupport: () -> Unit,
+    onPreferences: () -> Unit,
     onOpenPartnerWorkspace: () -> Unit,
     onSignOut: () -> Unit,
     onExplore: () -> Unit
@@ -1120,40 +1138,41 @@ private fun ProfileScreen(
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp, 22.dp, 20.dp, 30.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         item {
-            Text("Your profile", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Text("Your Nettio space, all in one place.", color = Muted, fontSize = 13.sp)
+            Text("Your profile", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Your Nettio identity, preferences and support.", color = Muted, fontSize = 13.sp)
         }
         item {
-            Surface(color = White, shape = RoundedCornerShape(22.dp)) {
+            Surface(color = White, shape = RoundedCornerShape(22.dp), shadowElevation = 1.dp) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(56.dp).clip(CircleShape).background(Mint), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Person, null, tint = Emerald, modifier = Modifier.size(30.dp))
+                    Box(Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFE7F0FA)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Person, null, tint = Color(0xFF477FC2), modifier = Modifier.size(30.dp))
                     }
                     Spacer(Modifier.width(13.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (signedIn) customerName else "Welcome to Nettio", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(if (signedIn) customerPhone else "Sign in to manage your service activity.", color = Muted, fontSize = 11.sp)
+                        Text(if (signedIn) customerEmail.ifBlank { "Email not available" } else "Create an account to manage your services.", color = Muted, fontSize = 11.sp)
+                        if (signedIn) Text(
+                            listOf(customerCity, customerPhone).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Add your city and phone (optional)" },
+                            color = Muted, fontSize = 10.sp
+                        )
                     }
                 }
             }
         }
-        item { ProfileOption("Personal details", if (signedIn) "Account details are linked to your verified phone" else "Sign in to view your account") }
-        item { ProfileOption("Service area", "Choose where you need services") }
-        item { ProfileOption("Help & support", "Get assistance with Nettio") }
-        item { ProfileOption("App preferences", "Language and notifications") }
+        item { ProfileOption("Personal details", "Name, email, city and optional phone", onEditProfile, Color(0xFFE9F0FA), Color(0xFF477FC2), "👤") }
+        item { ProfileOption("Service area", "Choose where you need services", onChooseCity, Color(0xFFFAF0E2), Color(0xFFBE843C), "📍") }
+        item { ProfileOption("Help & support", "Send a message to the Nettio support team", onSupport, Color(0xFFF1EBF8), Color(0xFF8C6AB9), "💬") }
+        item { ProfileOption("App preferences", "Language and service notifications", onPreferences, Color(0xFFE6F3EE), Color(0xFF25856B), "⚙️") }
         item {
             OutlinedButton(
                 onClick = if (signedIn) onOpenPartnerWorkspace else onSignIn,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(15.dp)
-            ) {
-                Text(if (signedIn) "Partner workspace" else "Become a service partner")
-            }
+            ) { Text(if (signedIn) "Open partner workspace" else "Sign in to your account") }
         }
-
         item {
             Button(
                 onClick = if (signedIn) onSignOut else onSignIn,
@@ -1167,24 +1186,40 @@ private fun ProfileScreen(
                 Text("Explore services")
             }
         }
-        item { Text("Nettio v0.2 • Connected preview", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+        item { Text("Nettio • Your space, made easier.", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
     }
 }
 
 @Composable
-private fun ProfileOption(title: String, subtitle: String) {
-    Surface(color = White, shape = RoundedCornerShape(17.dp)) {
-        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ProfileOption(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    soft: Color,
+    tint: Color,
+    emoji: String
+) {
+    Surface(
+        onClick = onClick,
+        color = White,
+        shape = RoundedCornerShape(17.dp),
+        shadowElevation = 1.dp
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(41.dp).clip(RoundedCornerShape(13.dp)).background(soft), contentAlignment = Alignment.Center) {
+                Text(emoji, fontSize = 18.sp)
+            }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = Muted, fontSize = 11.sp)
+                Text(subtitle, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
             }
-            Text("Soon", color = Muted, fontSize = 10.sp)
+            Text("›", color = tint, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
 private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit, onBook: (ServiceCategory) -> Unit) {
     ModalBottomSheet(
