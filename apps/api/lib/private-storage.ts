@@ -1,5 +1,6 @@
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -41,8 +42,6 @@ export async function createPrivateUploadUrl(input: {
     Key: input.key,
     ContentType: input.mimeType,
     ContentLength: input.size,
-    ServerSideEncryption: "AES256",
-    Metadata: { "nettio-private": "true" }
   });
   return getSignedUrl(s3, command, { expiresIn: input.expiresIn ?? 300 });
 }
@@ -55,7 +54,7 @@ export async function createPrivateDownloadUrl(key: string, expiresIn = 120): Pr
   const command = new HeadObjectCommand({ Bucket: BUCKET, Key: key });
   // Validate object exists before issuing a short-lived download URL.
   await client().send(command);
-  const getCommand = new (await import("@aws-sdk/client-s3")).GetObjectCommand({ Bucket: BUCKET, Key: key });
+  const getCommand = new GetObjectCommand({ Bucket: BUCKET, Key: key });
   return getSignedUrl(client(), getCommand, { expiresIn });
 }
 
