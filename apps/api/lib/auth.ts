@@ -1,22 +1,15 @@
 import { betterAuth } from "better-auth";
-import { admin, twoFactor } from "better-auth/plugins";
+import { twoFactor } from "better-auth/plugins";
 import { PostgresDialect } from "kysely";
-import { Pool } from "pg";
+import { getServerPool } from "@/lib/server-db";
 
-if (!process.env.DATABASE_SERVER_URL) throw new Error("DATABASE_SERVER_URL must be configured.");
 if (!process.env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be configured.");
 if (!process.env.BETTER_AUTH_URL) throw new Error("BETTER_AUTH_URL must be configured.");
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_SERVER_URL,
-  max: 5,
-  idleTimeoutMillis: 10_000,
-  connectionTimeoutMillis: 8_000,
-  ssl: { rejectUnauthorized: true },
-  application_name: "nettio-better-auth"
-});
-
-const trustedOrigins = (process.env.ADMIN_APP_ORIGINS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+const trustedOrigins = (process.env.ADMIN_APP_ORIGINS ?? "")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
 
 export const auth = betterAuth({
   appName: "Nettio",
@@ -24,27 +17,49 @@ export const auth = betterAuth({
   basePath: "/api/auth",
   secret: process.env.BETTER_AUTH_SECRET,
   database: {
-    dialect: new PostgresDialect({ pool }),
+    dialect: new PostgresDialect({ pool: getServerPool() }),
     type: "postgres",
     schemaName: "nettio_auth"
   },
   trustedOrigins,
+  user: {
+    additionalFields: {
+      role: {
+        type: "string",
+        required: false,
+        defaultValue: "user",
+        input: false
+      }
+    }
+  },
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 12,
+    minPasswordLength: 14,
     maxPasswordLength: 128,
     autoSignIn: true,
     disableSignUp: false
   },
+  session: {
+    expiresIn: 60 * 60 * 8,
+    updateAge: 60 * 15
+  },
   advanced: {
     useSecureCookies: true,
-    defaultCookieAttributes: { httpOnly: true, secure: true, sameSite: "lax", path: "/" }
+    database: {
+      generateId: () => crypto.randomUUID()
+    },
+    defaultCookieAttributes: {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/"
+    }
   },
   rateLimit: {
     enabled: true,
-    window: 60,
-    max: 30,
     storage: "database",
+    window: 60,
+    max: 20,
     customRules: {
       "/sign-in/email": { window: 60, max: 5 },
       "/sign-up/email": { window: 60, max: 3 },
@@ -53,8 +68,12 @@ export const auth = betterAuth({
     }
   },
   plugins: [
-    admin({ defaultRole: "user", adminRoles: ["admin"], impersonationSessionDuration: 300 }),
-    twoFactor({ issuer: "Nettio", skipVerificationOnEnable: false, backupCodeOptions: { amount: 10, length: 12 } })
+    twoFactor({
+      issuer: "Nettio",
+      skipVerificationOnEnable: false,
+      backupCodeOptions: { amount: 10, length: 12 },
+      accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 900 }
+    })
   ]
 });
 
