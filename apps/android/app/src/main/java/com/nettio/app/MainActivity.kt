@@ -4,164 +4,708 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-val Forest = Color(0xFF105D3D); val Green = Color(0xFF168A55); val Lime = Color(0xFFB7DB58); val Mint = Color(0xFFEBF7EF)
+private val Forest = Color(0xFF126447)
+private val Emerald = Color(0xFF16845B)
+private val Ink = Color(0xFF202C27)
+private val Muted = Color(0xFF7B8982)
+private val Canvas = Color(0xFFF7F8F5)
+private val White = Color(0xFFFFFFFF)
+private val Mint = Color(0xFFE8F4EC)
 
-class Division(val name: String, val line: String, val icon: Int, val services: List<String>)
-val divisions = listOf(
-  Division("Waste collection", "Keep your surroundings clean", R.drawable.ic_bin, listOf("Monthly subscription", "One-time pickup")),
-  Division("Home cleaning", "We take care of your home", R.drawable.ic_logo, listOf("Regular cleaning", "Deep cleaning", "Move-in or move-out", "Yard cleaning")),
-  Division("Office cleaning", "For workplaces", R.drawable.ic_office, listOf("Office cleaning", "Shop or restaurant", "Cleaning contract")),
-  Division("Specialist cleaning", "Sofas, carpets, mattresses", R.drawable.ic_sparkle, listOf("Sofa", "Carpet", "Mattress", "Curtains")),
-  Division("Laundry", "We collect, clean, deliver", R.drawable.ic_shirt, listOf("Shirt", "Trousers", "Dress", "Boubou", "Bedsheet", "Blanket")),
-  Division("Equipment rental", "Tools for big jobs", R.drawable.ic_tool, listOf("Vacuum cleaner", "Pressure washer", "Carpet extractor", "Floor polisher")),
-  Division("Products", "Bins, bags and supplies", R.drawable.ic_bag, listOf("Dustbins", "Garbage bags", "Cleaning supplies")),
-  Division("Contracts", "For institutions", R.drawable.ic_doc, listOf("Schools", "Hotels", "Markets and estates")),
+private data class ServiceCategory(
+    val name: String,
+    val subtitle: String,
+    val icon: Int,
+    val tint: Color,
+    val soft: Color,
+    val options: List<String>
 )
 
+private val categories = listOf(
+    ServiceCategory("Home cleaning", "A fresher home, without the stress", R.drawable.ic_logo, Color(0xFF16845B), Color(0xFFE5F4EA), listOf("Regular cleaning", "Deep cleaning", "Move-in or move-out", "Yard cleaning")),
+    ServiceCategory("Office cleaning", "A cleaner place to work", R.drawable.ic_office, Color(0xFF4386CF), Color(0xFFE8F1FC), listOf("Office cleaning", "Shop or restaurant", "Cleaning contract")),
+    ServiceCategory("Laundry", "Pickup, clean and delivery", R.drawable.ic_shirt, Color(0xFF9A73D2), Color(0xFFF1EAFB), listOf("Shirts", "Trousers", "Dresses", "Boubous", "Bedsheets", "Blankets")),
+    ServiceCategory("Waste collection", "Reliable collection for your area", R.drawable.ic_bin, Color(0xFFDB8B3D), Color(0xFFFFF1E2), listOf("One-time pickup", "Recurring collection")),
+    ServiceCategory("Specialist cleaning", "Care for sofas, carpets and more", R.drawable.ic_sparkle, Color(0xFFDB6B78), Color(0xFFFCEBED), listOf("Sofa cleaning", "Carpet cleaning", "Mattress cleaning", "Curtains")),
+    ServiceCategory("Equipment rental", "The right tools for bigger jobs", R.drawable.ic_tool, Color(0xFF3E9F9A), Color(0xFFE4F4F2), listOf("Vacuum cleaner", "Pressure washer", "Carpet extractor", "Floor polisher")),
+    ServiceCategory("Products & supplies", "Everyday cleaning essentials", R.drawable.ic_bag, Color(0xFF6F83C9), Color(0xFFEBEEFC), listOf("Dustbins", "Garbage bags", "Cleaning supplies")),
+    ServiceCategory("Business contracts", "Solutions for institutions", R.drawable.ic_doc, Color(0xFF6F9572), Color(0xFFEBF3E9), listOf("Schools", "Hotels", "Markets and estates"))
+)
+
+private val tabNames = listOf("Home", "Explore", "Bookings", "Updates", "Profile")
+
 class MainActivity : ComponentActivity() {
-  override fun onCreate(s: Bundle?) {
-    super.onCreate(s); enableEdgeToEdge()
-    val prefs = getSharedPreferences("nettio", MODE_PRIVATE)
-    setContent {
-      val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF43C47A), background = Color(0xFF111B16), surface = Color(0xFF18241D), surfaceVariant = Color(0xFF213027), secondaryContainer = Color(0xFF213027))
-        else lightColorScheme(primary = Green, background = Color.White, surface = Color.White, surfaceVariant = Mint, secondaryContainer = Mint)
-      MaterialTheme(colors) {
-        var stage by rememberSaveable { mutableStateOf("splash") }
-        Surface(Modifier.fillMaxSize()) {
-          Crossfade(stage, animationSpec = tween(500), label = "stage") {
-            when (it) {
-              "splash" -> Splash { stage = if (prefs.getBoolean("seen", false)) "main" else "intro" }
-              "intro" -> Onboarding { prefs.edit().putBoolean("seen", true).apply(); stage = "main" }
-              else -> Main()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val prefs = getSharedPreferences("nettio", MODE_PRIVATE)
+        setContent {
+            val scheme = lightColorScheme(
+                primary = Emerald,
+                onPrimary = White,
+                primaryContainer = Mint,
+                onPrimaryContainer = Forest,
+                secondary = Color(0xFF4386CF),
+                background = Canvas,
+                onBackground = Ink,
+                surface = White,
+                onSurface = Ink,
+                surfaceVariant = Color(0xFFF0F2EF),
+                onSurfaceVariant = Muted,
+                outline = Color(0xFFE3E8E3)
+            )
+            MaterialTheme(colorScheme = scheme) {
+                var showIntro by rememberSaveable { mutableStateOf(!prefs.getBoolean("seen", false)) }
+                var splash by rememberSaveable { mutableStateOf(true) }
+                Surface(Modifier.fillMaxSize(), color = Canvas) {
+                    if (splash) NettioSplash { splash = false }
+                    else if (showIntro) NettioWelcome {
+                        prefs.edit().putBoolean("seen", true).apply()
+                        showIntro = false
+                    }
+                    else Main()
+                }
             }
-          }
         }
-      }
     }
-  }
 }
 
-@Composable fun Splash(done: () -> Unit) {
-  var go by remember { mutableStateOf(false) }
-  val size by animateFloatAsState(if (go) 1f else 0.2f, spring(0.45f, 110f), label = "logo")
-  LaunchedEffect(Unit) { go = true; delay(2400); done() }
-  Column(Modifier.fillMaxSize().background(Forest), Arrangement.Center, Alignment.CenterHorizontally) {
-    Icon(painterResource(R.drawable.ic_logo), null, Modifier.size(140.dp).scale(size), tint = Color.White)
-    AnimatedVisibility(go, enter = fadeIn(tween(900, 500)) + slideInVertically(tween(900, 500)) { it }) {
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Nettio", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Clean spaces. Easy living.", color = Lime, fontSize = 18.sp)
-      }
+@Composable
+private fun NettioSplash(done: () -> Unit) {
+    LaunchedEffect(Unit) {
+        delay(850)
+        done()
     }
-  }
-}
-
-@Composable fun Art(icon: Int) {
-  val y by rememberInfiniteTransition(label = "float").animateFloat(-10f, 10f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "y")
-  Box(Modifier.size(220.dp).offset(y = y.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
-    Icon(painterResource(icon), null, Modifier.size(130.dp), tint = MaterialTheme.colorScheme.primary)
-  }
-}
-
-@Composable fun Onboarding(done: () -> Unit) {
-  val pages = listOf(
-    Triple(R.drawable.ic_bin, "A cleaner home starts here", "Manage waste collection and keep your surroundings clean."),
-    Triple(R.drawable.ic_shirt, "Cleaning made convenient", "Home, office and laundry services when you need them."),
-    Triple(R.drawable.ic_pin, "Build cleaner communities", "Follow your services and report problems around you."))
-  val pager = rememberPagerState { pages.size }
-  val scope = rememberCoroutineScope()
-  Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    TextButton(done, Modifier.align(Alignment.End)) { Text("Skip") }
-    HorizontalPager(pager, Modifier.weight(1f)) { i ->
-      Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-        Art(pages[i].first); Spacer(Modifier.height(40.dp))
-        Text(pages[i].second, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp)); Text(pages[i].third, textAlign = TextAlign.Center)
-      }
-    }
-    Row(Modifier.padding(20.dp), Arrangement.spacedBy(8.dp)) {
-      repeat(pages.size) { i ->
-        val w by animateDpAsState(if (i == pager.currentPage) 28.dp else 8.dp, label = "dot")
-        Box(Modifier.size(w, 8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-      }
-    }
-    val last = pager.currentPage == pages.lastIndex
-    Button({ if (last) done() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, Modifier.fillMaxWidth().height(54.dp)) { Text(if (last) "Get started" else "Continue") }
-  }
-}
-
-@Composable fun Tile(d: Division, onClick: () -> Unit) {
-  ListItem(headlineContent = { Text(d.name, fontWeight = FontWeight.Bold) }, supportingContent = { Text(d.line) },
-    leadingContent = { Icon(painterResource(d.icon), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary) },
-    modifier = Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
-    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Main() {
-  var tab by rememberSaveable { mutableIntStateOf(0) }
-  var open by remember { mutableStateOf<Int?>(null) }
-  val counts = remember { mutableStateMapOf<String, Int>() }
-  val tabs = listOf("Home" to Icons.Default.Home, "Services" to Icons.Default.Menu, "Activity" to Icons.Default.DateRange, "Reports" to Icons.Default.LocationOn, "Account" to Icons.Default.Person)
-  Scaffold(
-    bottomBar = { NavigationBar { tabs.forEachIndexed { i, t -> NavigationBarItem(tab == i, { tab = i }, { Icon(t.second, null) }, label = { Text(t.first, maxLines = 1) }) } } },
-    floatingActionButton = { if (tab < 2) ExtendedFloatingActionButton(onClick = { open = -1 }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Book a service") }) }
-  ) { pad ->
-    AnimatedContent(tab, Modifier.padding(pad), transitionSpec = { (fadeIn() + slideInVertically { it / 12 }) togetherWith fadeOut() }, label = "tab") { t ->
-      LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 96.dp)) {
-        item { Text(if (t == 0) "Good to see you" else tabs[t].first, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold); Spacer(Modifier.height(16.dp)) }
-        if (t < 2) items(if (t == 0) 4 else divisions.size) { i -> val idx = if (t == 0) listOf(0, 1, 4, 6)[i] else i; Tile(divisions[idx]) { open = idx } }
-        else item {
-          Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Art(listOf(R.drawable.ic_doc, R.drawable.ic_pin, R.drawable.ic_logo)[t - 2]); Spacer(Modifier.height(24.dp))
-            Text(listOf("Your bookings will appear here once online booking opens.", "Environmental reporting opens in a coming version.", "Accounts open in a coming version.")[t - 2], textAlign = TextAlign.Center)
-          }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(listOf(Color(0xFF0C503B), Color(0xFF178D60), Color(0xFF79B98A)))
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(104.dp).clip(RoundedCornerShape(32.dp)).background(White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(R.drawable.ic_logo), null, Modifier.size(68.dp), tint = White)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Nettio", color = White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+            Text("Clean spaces. Easy living.", color = White.copy(alpha = 0.86f), fontSize = 14.sp)
         }
-      }
     }
-  }
-  open?.let { n ->
-    ModalBottomSheet({ open = null }) {
-      LazyColumn(contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, 32.dp)) {
-        if (n < 0) items(divisions.size) { i -> Tile(divisions[i]) { open = i } }
-        else {
-          val d = divisions[n]
-          item { Text(d.name, style = MaterialTheme.typography.headlineSmall); Text("Preview: ordering is not open yet.") }
-          items(d.services.size) { i ->
-            val s = d.services[i]; val c = counts[s] ?: 0
-            ListItem(headlineContent = { Text(s) }, trailingContent = {
-              if (n == 4) { Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ if (c > 0) counts[s] = c - 1 }) { Text("−", fontSize = 22.sp) }
-                AnimatedContent(c, label = "count") { Text("$it") }
-                TextButton({ counts[s] = c + 1 }) { Text("+", fontSize = 22.sp) }
-              } }
-            })
-          }
-          if (n == 4) item { Text("${divisions[4].services.sumOf { counts[it] ?: 0 }} items selected", fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun NettioWelcome(done: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Canvas).padding(horizontal = 26.dp, vertical = 30.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text("NETTIO", color = Forest, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.fillMaxWidth().height(270.dp).clip(RoundedCornerShape(34.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFFE4F3E8), Color(0xFFE5EFFB), Color(0xFFFFF0E3)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(R.drawable.ic_logo), null, Modifier.size(150.dp), tint = Emerald)
+            }
+            Spacer(Modifier.height(30.dp))
+            Text("A simpler way to care for your space.", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Text("Cleaning, laundry, waste collection and equipment rental — all in one place.", fontSize = 15.sp, lineHeight = 23.sp, color = Muted, textAlign = TextAlign.Center)
         }
-      }
+        Button(
+            onClick = done,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Text("Let's get started", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(10.dp))
+            Icon(Icons.Default.ArrowForward, null)
+        }
     }
-  }
+}
+
+@Composable
+private fun Main() {
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedCategory by remember { mutableStateOf<ServiceCategory?>(null) }
+
+    Box(Modifier.fillMaxSize().background(Canvas).safeDrawingPadding()) {
+        AnimatedContent(
+            targetState = selectedTab,
+            modifier = Modifier.fillMaxSize().padding(bottom = 82.dp),
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "main-tabs"
+        ) { tab ->
+            when (tab) {
+                0 -> HomeScreen(
+                    onExplore = { selectedTab = 1 },
+                    onOpenCategory = { selectedCategory = it },
+                    onBookings = { selectedTab = 2 },
+                    onUpdates = { selectedTab = 3 },
+                    onProfile = { selectedTab = 4 }
+                )
+                1 -> ExploreScreen(onOpenCategory = { selectedCategory = it })
+                2 -> EmptyStateScreen(
+                    icon = R.drawable.ic_doc,
+                    title = "Your bookings will live here",
+                    message = "When online booking is enabled, you will be able to see upcoming services and follow their progress in one place.",
+                    buttonText = "Explore services",
+                    onAction = { selectedTab = 1 },
+                    accent = Color(0xFF4386CF),
+                    soft = Color(0xFFE8F1FC)
+                )
+                3 -> EmptyStateScreen(
+                    icon = R.drawable.ic_pin,
+                    title = "Nothing new for now",
+                    message = "Service updates and important notifications will appear here, so you always know what is happening.",
+                    buttonText = "Browse services",
+                    onAction = { selectedTab = 1 },
+                    accent = Color(0xFF9A73D2),
+                    soft = Color(0xFFF1EAFB)
+                )
+                else -> ProfileScreen(onExplore = { selectedTab = 1 })
+            }
+        }
+
+        FloatingNavigationBar(
+            selectedTab = selectedTab,
+            onSelect = { selectedTab = it },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+    }
+
+    selectedCategory?.let { category ->
+        ServiceDetailsSheet(category = category, onDismiss = { selectedCategory = null })
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    onExplore: () -> Unit,
+    onOpenCategory: (ServiceCategory) -> Unit,
+    onBookings: () -> Unit,
+    onUpdates: () -> Unit,
+    onProfile: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("NETTIO", color = Forest, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Hello there 👋", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("What can we help you with today?", color = Muted, fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RoundIconButton(icon = Icons.Default.Notifications, description = "Updates", onClick = onUpdates)
+                    RoundIconButton(icon = Icons.Default.Person, description = "Profile", onClick = onProfile)
+                }
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(White).padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.LocationOn, null, tint = Emerald, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Choose your service area", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text("Set area", color = Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        item { HeroBanner(onExplore) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                QuickActionCard(
+                    modifier = Modifier.weight(1f),
+                    title = "My bookings",
+                    subtitle = "View activity",
+                    icon = Icons.Default.DateRange,
+                    tint = Color(0xFF4386CF),
+                    soft = Color(0xFFE8F1FC),
+                    onClick = onBookings
+                )
+                QuickActionCard(
+                    modifier = Modifier.weight(1f),
+                    title = "Explore",
+                    subtitle = "Find a service",
+                    icon = Icons.Default.Search,
+                    tint = Color(0xFF9A73D2),
+                    soft = Color(0xFFF1EAFB),
+                    onClick = onExplore
+                )
+            }
+        }
+        item {
+            SectionHeading("Popular services", "See all", onExplore)
+        }
+        items((categories.size + 1) / 2) { rowIndex ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val first = categories[rowIndex * 2]
+                ServiceCard(first, Modifier.weight(1f)) { onOpenCategory(first) }
+                if (rowIndex * 2 + 1 < categories.size) {
+                    val second = categories[rowIndex * 2 + 1]
+                    ServiceCard(second, Modifier.weight(1f)) { onOpenCategory(second) }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            HowItWorksCard()
+        }
+    }
+}
+
+@Composable
+private fun HeroBanner(onExplore: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF0F6849), Color(0xFF188A60), Color(0xFF4D9A79))))
+    ) {
+        Column(Modifier.padding(22.dp)) {
+            Surface(color = White.copy(alpha = 0.16f), shape = RoundedCornerShape(30.dp)) {
+                Text("ONE PLACE. MORE CONVENIENCE.", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            }
+            Spacer(Modifier.height(17.dp))
+            Text("Make space for what matters.", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp)
+            Spacer(Modifier.height(7.dp))
+            Text("Find cleaning, laundry, waste collection and rental services with Nettio.", color = White.copy(alpha = 0.88f), fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(18.dp))
+            Surface(onClick = onExplore, color = White, shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Explore services", color = Forest, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Icon(Icons.Default.ArrowForward, null, tint = Forest, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionCard(
+    modifier: Modifier,
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    soft: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        onClick = onClick,
+        color = White,
+        shape = RoundedCornerShape(20.dp),
+        shadowElevation = 1.dp
+    ) {
+        Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(soft), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
+            }
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String, action: String, onAction: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+            Text(action, color = Emerald, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(3.dp))
+            Icon(Icons.Default.ArrowForward, null, tint = Emerald, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun ServiceCard(category: ServiceCategory, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier,
+        onClick = onClick,
+        color = White,
+        shape = RoundedCornerShape(20.dp),
+        shadowElevation = 1.dp
+    ) {
+        Column(Modifier.padding(13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(category.soft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(category.icon), null, tint = category.tint, modifier = Modifier.size(27.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.ArrowForward, null, tint = Muted.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.height(13.dp))
+            Text(category.name, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Text(category.subtitle, color = Muted, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun HowItWorksCard() {
+    Surface(color = Color(0xFFEFF4F0), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("A better way to get things done", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            StepRow("01", "Choose a service", "Tell us what your space needs.")
+            StepRow("02", "Find a service partner", "Discover the right type of help.")
+            StepRow("03", "Stay up to date", "Keep service information together.")
+        }
+    }
+}
+
+@Composable
+private fun StepRow(number: String, title: String, body: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(White), contentAlignment = Alignment.Center) {
+            Text(number, color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(11.dp))
+        Column {
+            Text(title, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(body, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun ExploreScreen(onOpenCategory: (ServiceCategory) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = categories.filter {
+        it.name.contains(query, ignoreCase = true) ||
+            it.subtitle.contains(query, ignoreCase = true) ||
+            it.options.any { option -> option.contains(query, ignoreCase = true) }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Text("Explore", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
+            Text("Find the right service for your home or business.", color = Muted, fontSize = 13.sp)
+        }
+        item {
+            Surface(color = White, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, null, tint = Muted)
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = LocalTextStyle.current.copy(color = Ink, fontSize = 14.sp),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) Text("Search services or options", color = Muted, fontSize = 13.sp)
+                                inner()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        item { Text(if (query.isBlank()) "All services" else "Search results", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+        if (filtered.isEmpty()) {
+            item {
+                EmptyInline("No matching service", "Try another word, such as laundry, carpet or pickup.")
+            }
+        } else {
+            items((filtered.size + 1) / 2) { rowIndex ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val first = filtered[rowIndex * 2]
+                    ServiceCard(first, Modifier.weight(1f)) { onOpenCategory(first) }
+                    if (rowIndex * 2 + 1 < filtered.size) {
+                        val second = filtered[rowIndex * 2 + 1]
+                        ServiceCard(second, Modifier.weight(1f)) { onOpenCategory(second) }
+                    } else Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            Text("Nettio connects customers with independent service partners. Availability and booking will be added as the platform is connected.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun EmptyInline(title: String, message: String) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(White).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(title, color = Ink, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(message, color = Muted, textAlign = TextAlign.Center, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun EmptyStateScreen(
+    icon: Int,
+    title: String,
+    message: String,
+    buttonText: String,
+    onAction: () -> Unit,
+    accent: Color,
+    soft: Color
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(150.dp).clip(RoundedCornerShape(42.dp)).background(soft), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, tint = accent, modifier = Modifier.size(88.dp))
+        }
+        Spacer(Modifier.height(28.dp))
+        Text(title, color = Ink, fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text(message, color = Muted, fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onAction, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Text(buttonText, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.ArrowForward, null)
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(onExplore: () -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp, 22.dp, 20.dp, 30.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Text("Your profile", color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Your Nettio space, all in one place.", color = Muted, fontSize = 13.sp)
+        }
+        item {
+            Surface(color = White, shape = RoundedCornerShape(22.dp)) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(56.dp).clip(CircleShape).background(Mint), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Person, null, tint = Emerald, modifier = Modifier.size(30.dp))
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column {
+                        Text("Welcome to Nettio", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Personal account setup is coming soon.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        item { ProfileOption("Personal details", "Manage your account information") }
+        item { ProfileOption("Service area", "Choose where you need services") }
+        item { ProfileOption("Help & support", "Get assistance with Nettio") }
+        item { ProfileOption("App preferences", "Language and notifications") }
+        item {
+            OutlinedButton(onClick = onExplore, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
+                Text("Explore services")
+            }
+        }
+        item { Text("Nettio v0.1 • Preview", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+    }
+}
+
+@Composable
+private fun ProfileOption(title: String, subtitle: String) {
+    Surface(color = White, shape = RoundedCornerShape(17.dp)) {
+        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = Muted, fontSize = 11.sp)
+            }
+            Text("Soon", color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 24.dp)) {
+            Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(category.soft), contentAlignment = Alignment.Center) {
+                Icon(painterResource(category.icon), null, tint = category.tint, modifier = Modifier.size(36.dp))
+            }
+            Spacer(Modifier.height(15.dp))
+            Text(category.name, color = Ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(category.subtitle, color = Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(20.dp))
+            Text("What you can request", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            category.options.forEach { option ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(category.soft), contentAlignment = Alignment.Center) {
+                        Text("✓", color = category.tint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Text(option, color = Ink, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Surface(color = Canvas, shape = RoundedCornerShape(14.dp)) {
+                Text(
+                    "Service preview: provider availability, prices and online booking will appear when those features are connected.",
+                    Modifier.fillMaxWidth().padding(13.dp),
+                    color = Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
+                Text("Close preview")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavigationBar(
+    selectedTab: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().shadow(16.dp, RoundedCornerShape(28.dp)),
+        color = White,
+        shape = RoundedCornerShape(28.dp),
+        tonalElevation = 3.dp
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            val icons = listOf(
+                Icons.Default.Home,
+                Icons.Default.Menu,
+                Icons.Default.DateRange,
+                Icons.Default.Notifications,
+                Icons.Default.Person
+            )
+            tabNames.forEachIndexed { index, label ->
+                val selected = selectedTab == index
+                Column(
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                        .clickable { onSelect(index) }.padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.height(31.dp).width(if (selected) 54.dp else 44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) Mint else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            icons[index],
+                            contentDescription = label,
+                            tint = if (selected) Forest else Muted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        label,
+                        color = if (selected) Forest else Muted,
+                        fontSize = 9.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = White,
+        shape = CircleShape,
+        shadowElevation = 1.dp,
+        modifier = Modifier.size(43.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, tint = Ink, modifier = Modifier.size(20.dp))
+        }
+    }
 }
