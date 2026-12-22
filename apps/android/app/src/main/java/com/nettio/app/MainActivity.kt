@@ -173,6 +173,8 @@ private fun NettioWelcome(done: () -> Unit) {
 private fun Main() {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<ServiceCategory?>(null) }
+    var serviceArea by rememberSaveable { mutableStateOf("Select your area") }
+    var showAreaPicker by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Canvas).safeDrawingPadding()) {
         AnimatedContent(
@@ -183,6 +185,8 @@ private fun Main() {
         ) { tab ->
             when (tab) {
                 0 -> HomeScreen(
+                    serviceArea = serviceArea,
+                    onChooseArea = { showAreaPicker = true },
                     onExplore = { selectedTab = 1 },
                     onOpenCategory = { selectedCategory = it },
                     onBookings = { selectedTab = 2 },
@@ -222,10 +226,19 @@ private fun Main() {
     selectedCategory?.let { category ->
         ServiceDetailsSheet(category = category, onDismiss = { selectedCategory = null })
     }
+    if (showAreaPicker) {
+        AreaPickerDialog(
+            currentArea = serviceArea,
+            onChoose = { serviceArea = it; showAreaPicker = false },
+            onDismiss = { showAreaPicker = false }
+        )
+    }
 }
 
 @Composable
 private fun HomeScreen(
+    serviceArea: String,
+    onChooseArea: () -> Unit,
     onExplore: () -> Unit,
     onOpenCategory: (ServiceCategory) -> Unit,
     onBookings: () -> Unit,
@@ -252,15 +265,22 @@ private fun HomeScreen(
             }
         }
         item {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(White).padding(horizontal = 13.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                onClick = onChooseArea,
+                modifier = Modifier.fillMaxWidth(),
+                color = White,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 1.dp
             ) {
-                Icon(Icons.Default.LocationOn, null, tint = Emerald, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Choose your service area", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.weight(1f))
-                Text("Set area", color = Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.LocationOn, null, tint = Emerald, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Service area", color = Muted, fontSize = 10.sp)
+                        Text(serviceArea, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(if (serviceArea == "Select your area") "Choose" else "Change", color = Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         item { HeroBanner(onExplore) }
@@ -632,6 +652,46 @@ private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit
             }
         }
     }
+}
+
+
+@Composable
+private fun AreaPickerDialog(
+    currentArea: String,
+    onChoose: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val areas = listOf("Douala", "Yaoundé", "Bafoussam", "Bamenda", "Other")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.LocationOn, null, tint = Emerald) },
+        title = { Text("Choose your service area", color = Ink, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Select the city where you need services.", color = Muted, fontSize = 12.sp)
+                areas.forEach { area ->
+                    Surface(
+                        onClick = { onChoose(area) },
+                        color = if (currentArea == area) Mint else Canvas,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(area, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            if (currentArea == area) Text("Selected", color = Emerald, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = White
+    )
 }
 
 @Composable
