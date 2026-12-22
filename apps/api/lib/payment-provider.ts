@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { getServerPool } from "@/lib/server-db";
 
 export type PaymentProvider = "notchpay" | "saspay";
@@ -113,21 +114,20 @@ export async function createProviderCheckout(input: CheckoutInput): Promise<Chec
 export function verifyHmacSha256(rawBody: string, signature: string, secret: string): boolean {
   if (!signature || !secret || !/^[a-f0-9]{64}$/i.test(signature)) return false;
   const expected = Buffer.from(
-    require("node:crypto").createHmac("sha256", secret).update(rawBody).digest("hex"),
+    createHmac("sha256", secret).update(rawBody).digest("hex"),
     "utf8"
   );
   const actual = Buffer.from(signature, "utf8");
-  return expected.length === actual.length && require("node:crypto").timingSafeEqual(expected, actual);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 export function verifySasPayWebhook(rawBody: string, signature: string, timestamp: string, secret: string): boolean {
   const seconds = Number(timestamp);
   if (!Number.isInteger(seconds) || Math.abs(Math.floor(Date.now() / 1000) - seconds) > 300) return false;
   if (!/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
-  const crypto = require("node:crypto") as typeof import("node:crypto");
-  const expected = Buffer.from(crypto.createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex"), "utf8");
+  const expected = Buffer.from(createHmac("sha256", secret).update(timestamp + "." + rawBody).digest("hex"), "utf8");
   const actual = Buffer.from(signature, "utf8");
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 export async function getPaymentForReference(provider: PaymentProvider, reference: string) {
