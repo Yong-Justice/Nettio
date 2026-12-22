@@ -2,10 +2,12 @@ package com.nettio.app
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,7 +22,9 @@ fun NettioCustomerRegisterDialog(
     val scope = rememberCoroutineScope()
     var stage by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf("") }
-    var phone by rememberSaveable { mutableStateOf("+237") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var city by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
@@ -32,12 +36,12 @@ fun NettioCustomerRegisterDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Create your Nettio account", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text(
                     when (stage) {
-                        0 -> "Step 1 of 3 · Verify your Cameroon phone number."
-                        1 -> "Step 2 of 3 · Enter the six-digit code sent to your phone."
-                        else -> "Step 3 of 3 · Create a secure password with at least 14 characters."
+                        0 -> "Your email is your account login. Phone number is optional."
+                        1 -> "Enter the six-digit code we sent to $email."
+                        else -> "Create a secure password with at least 14 characters."
                     },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -51,22 +55,40 @@ fun NettioCustomerRegisterDialog(
                         label = { Text("Full name") }
                     )
                     OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it.take(254).trimStart() },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Email address") },
+                        placeholder = { Text("you@example.com") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                    OutlinedTextField(
+                        value = city,
+                        onValueChange = { city = it.take(100) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("City") },
+                        placeholder = { Text("e.g. Douala, Bafoussam, Yaoundé") }
+                    )
+                    OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it.take(18) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("Cameroon phone number") },
-                        placeholder = { Text("+237 6XX XXX XXX") }
+                        label = { Text("Phone number (optional)") },
+                        placeholder = { Text("+237 6XX XXX XXX") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                     )
                 }
                 if (stage == 1) {
-                    Text(phone, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it.filter(Char::isDigit).take(6) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("SMS verification code") }
+                        label = { Text("Email verification code") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
                 }
                 if (stage == 2) {
@@ -95,7 +117,8 @@ fun NettioCustomerRegisterDialog(
         confirmButton = {
             Button(
                 enabled = !busy && when (stage) {
-                    0 -> name.trim().length >= 2 && phone.trim().length >= 12
+                    0 -> name.trim().length >= 2 && email.contains("@") && city.trim().length >= 2 &&
+                        (phone.isBlank() || phone.trim().replace(" ", "").matches(Regex("^\\+237[26][0-9]{8}$")))
                     1 -> code.length == 6
                     else -> password.length >= 14 && password == confirmPassword
                 },
@@ -107,17 +130,19 @@ fun NettioCustomerRegisterDialog(
                         try {
                             when (stage) {
                                 0 -> {
-                                    NettioApi.requestSignupOtp(context, phone)
+                                    NettioApi.requestSignupOtp(context, email)
                                     stage = 1
                                 }
                                 1 -> {
-                                    verificationToken = NettioApi.verifySignupOtp(context, phone, code)
+                                    verificationToken = NettioApi.verifySignupOtp(context, email, code)
                                     stage = 2
                                 }
                                 else -> {
                                     val token = verificationToken
-                                        ?: throw IllegalStateException("Verify your phone number again.")
-                                    val customer = NettioApi.register(context, name, phone, password, token)
+                                        ?: throw IllegalStateException("Verify your email address again.")
+                                    val customer = NettioApi.register(
+                                        context, name, email, city, phone, password, token
+                                    )
                                     onRegistered(customer)
                                 }
                             }
@@ -132,8 +157,8 @@ fun NettioCustomerRegisterDialog(
                 if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Text(
                     when (stage) {
-                        0 -> "Send verification code"
-                        1 -> "Verify phone number"
+                        0 -> "Send email code"
+                        1 -> "Verify email"
                         else -> "Create account"
                     }
                 )
@@ -149,6 +174,7 @@ fun NettioCustomerRegisterDialog(
                 TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
             }
         },
-        shape = RoundedCornerShape(22.dp)
+        shape = RoundedCornerShape(22.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }
