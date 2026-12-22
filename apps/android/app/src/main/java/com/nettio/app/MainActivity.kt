@@ -193,6 +193,9 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
     var profileBusy by remember { mutableStateOf(false) }
     var profileError by remember { mutableStateOf("") }
     var showSupport by remember { mutableStateOf(false) }
+    var supportTickets by remember { mutableStateOf(emptyList<NettioSupportTicket>()) }
+    var supportLoading by remember { mutableStateOf(false) }
+    var supportReloadKey by remember { mutableIntStateOf(0) }
     var supportBusy by remember { mutableStateOf(false) }
     var supportError by remember { mutableStateOf("") }
     var showPreferences by remember { mutableStateOf(false) }
@@ -279,6 +282,20 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                 mapError = error.message ?: "The Green Map could not be loaded. Check your connection and retry."
             } finally {
                 mapLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(showSupport, signedIn, supportReloadKey) {
+        if (showSupport && signedIn) {
+            supportLoading = true
+            supportError = ""
+            try {
+                supportTickets = NettioApi.supportTickets(context)
+            } catch (error: Exception) {
+                supportError = error.message ?: "Your support history could not be loaded."
+            } finally {
+                supportLoading = false
             }
         }
     }
@@ -556,6 +573,8 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
 
     if (showSupport) {
         SupportTicketDialog(
+            tickets = supportTickets,
+            loading = supportLoading,
             busy = supportBusy,
             error = supportError,
             onDismiss = { if (!supportBusy) showSupport = false },
@@ -569,6 +588,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                     scope.launch {
                         try {
                             NettioApi.createSupportTicket(context, category, subject, message)
+                            supportReloadKey++
                             showSupport = false
                         } catch (error: Exception) {
                             supportError = error.message ?: "Your support request could not be sent."
