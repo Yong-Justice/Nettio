@@ -38,12 +38,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val Forest = Color(0xFF126447)
 private val Emerald = Color(0xFF16845B)
@@ -171,10 +174,43 @@ private fun NettioWelcome(done: () -> Unit) {
 
 @Composable
 private fun Main() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<ServiceCategory?>(null) }
     var serviceArea by rememberSaveable { mutableStateOf("Select your area") }
     var showAreaPicker by remember { mutableStateOf(false) }
+
+    var signedIn by remember { mutableStateOf(NettioApi.hasSavedSession(context)) }
+    var showLogin by remember { mutableStateOf(false) }
+    var loginPhone by rememberSaveable { mutableStateOf("+237") }
+    var loginPassword by rememberSaveable { mutableStateOf("") }
+    var loginBusy by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf("") }
+    var customerName by rememberSaveable { mutableStateOf("Nettio customer") }
+    var customerPhone by rememberSaveable { mutableStateOf("") }
+
+    var bookings by remember { mutableStateOf(emptyList<NettioBooking>()) }
+    var bookingsLoading by remember { mutableStateOf(false) }
+    var bookingsError by remember { mutableStateOf("") }
+
+    LaunchedEffect(selectedTab, signedIn) {
+        if (selectedTab == 2 && signedIn) {
+            bookingsLoading = true
+            bookingsError = ""
+            try {
+                bookings = NettioApi.bookings(context)
+            } catch (error: Exception) {
+                bookingsError = error.message ?: "Unable to load your bookings."
+                if (bookingsError.contains("session", ignoreCase = true) ||
+                    bookingsError.contains("sign in", ignoreCase = true)) {
+                    signedIn = false
+                }
+            } finally {
+                bookingsLoading = false
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Canvas).safeDrawingPadding()) {
         AnimatedContent(
@@ -194,15 +230,25 @@ private fun Main() {
                     onProfile = { selectedTab = 4 }
                 )
                 1 -> ExploreScreen(onOpenCategory = { selectedCategory = it })
-                2 -> EmptyStateScreen(
-                    icon = R.drawable.ic_doc,
-                    title = "Your bookings will live here",
-                    message = "When online booking is enabled, you will be able to see upcoming services and follow their progress in one place.",
-                    buttonText = "Explore services",
-                    onAction = { selectedTab = 1 },
-                    accent = Color(0xFF4386CF),
-                    soft = Color(0xFFE8F1FC)
-                )
+                2 -> if (signedIn) {
+                    BookingListScreen(
+                        bookings = bookings,
+                        loading = bookingsLoading,
+                        error = bookingsError,
+                        onRetry = { selectedTab = 2 },
+                        onExplore = { selectedTab = 1 }
+                    )
+                } else {
+                    EmptyStateScreen(
+                        icon = R.drawable.ic_doc,
+                        title = "Sign in to see your bookings",
+                        message = "Your service requests and their payment and provider status will appear here.",
+                        buttonText = "Sign in",
+                        onAction = { showLogin = true },
+                        accent = Color(0xFF4386CF),
+                        soft = Color(0xFFE8F1FC)
+                    )
+                }
                 3 -> EmptyStateScreen(
                     icon = R.drawable.ic_pin,
                     title = "Nothing new for now",
@@ -212,7 +258,23 @@ private fun Main() {
                     accent = Color(0xFF9A73D2),
                     soft = Color(0xFFF1EAFB)
                 )
-                else -> ProfileScreen(onExplore = { selectedTab = 1 })
+                else -> ProfileScreen(
+                    signedIn = signedIn,
+                    customerName = customerName,
+                    customerPhone = customerPhone,
+                    onSignIn = { showLogin = true },
+                    onSignOut = {
+                        scope.launch {
+                            NettioApi.logout(context)
+                            signedIn = false
+                            customerName = "Nettio customer"
+                            customerPhone = ""
+                            bookings = emptyList()
+                            selectedTab = 0
+                        }
+                    },
+                    onExplore = { selectedTab = 1 }
+                )
             }
         }
 
@@ -220,6 +282,38 @@ private fun Main() {
             selectedTab = selectedTab,
             onSelect = { selectedTab = it },
             modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+    }
+
+    if (showLogin) {
+        CustomerLoginDialog(
+            phone = loginPhone,
+            password = loginPassword,
+            busy = loginBusy,
+            error = loginError,
+            onPhoneChange = { loginPhone = it; loginError = "" },
+            onPasswordChange = { loginPassword = it; loginError = "" },
+            onDismiss = { if (!loginBusy) showLogin = false },
+            onSubmit = {
+                if (loginBusy) return@CustomerLoginDialog
+                loginBusy = true
+                loginError = ""
+                scope.launch {
+                    try {
+                        val customer = NettioApi.login(context, loginPhone, loginPassword)
+                        customerName = customer.fullName
+                        customerPhone = customer.phone
+                        signedIn = true
+                        showLogin = false
+                        loginPassword = ""
+                        selectedTab = 2
+                    } catch (error: Exception) {
+                        loginError = error.message ?: "Sign-in failed. Check your details and try again."
+                    } finally {
+                        loginBusy = false
+                    }
+                }
+            }
         )
     }
 
@@ -232,6 +326,120 @@ private fun Main() {
             onChoose = { serviceArea = it; showAreaPicker = false },
             onDismiss = { showAreaPicker = false }
         )
+    }
+}
+
+@Composable
+private fun CustomerLoginDialog(
+    phone: String,
+    password: String,
+    busy: Boolean,
+    error: String,
+    onPhoneChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sign in to Nettio", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Use your verified Cameroon phone number and Nettio password.", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = onPhoneChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Phone number") },
+                    placeholder = { Text("+237 6XX XXX XXX") }
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Text(
+                    "New account registration needs SMS verification. It will be enabled when Nettio's SMS provider is configured.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onSubmit, enabled = !busy && phone.isNotBlank() && password.isNotBlank()) {
+                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Text("Sign in")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+        shape = RoundedCornerShape(22.dp),
+        containerColor = White
+    )
+}
+
+@Composable
+private fun BookingListScreen(
+    bookings: List<NettioBooking>,
+    loading: Boolean,
+    error: String,
+    onRetry: () -> Unit,
+    onExplore: () -> Unit
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("My bookings", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text("Follow payment and service progress from one place.", color = Muted, fontSize = 12.sp)
+        }
+        if (loading) item {
+            Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Emerald)
+            }
+        }
+        if (error.isNotBlank()) item {
+            Surface(color = Color(0xFFFFF1E9), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text(error, color = Ink, fontSize = 12.sp)
+                    TextButton(onClick = onRetry) { Text("Try again") }
+                }
+            }
+        }
+        if (!loading && bookings.isEmpty() && error.isBlank()) item {
+            EmptyInline("No bookings yet", "When you place a service request, its status and payment details will appear here.")
+            OutlinedButton(onClick = onExplore, modifier = Modifier.fillMaxWidth()) { Text("Explore services") }
+        }
+        items(bookings) { booking ->
+            Surface(color = White, shape = RoundedCornerShape(17.dp), shadowElevation = 1.dp) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(booking.serviceName, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Surface(color = Mint, shape = RoundedCornerShape(20.dp)) {
+                            Text(
+                                booking.status.replace('_', ' '),
+                                Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                color = Forest, fontSize = 10.sp, fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Text(booking.reference, color = Muted, fontSize = 10.sp)
+                    if (booking.city.isNotBlank() || booking.neighborhood.isNotBlank()) {
+                        Text(listOf(booking.neighborhood, booking.city).filter { it.isNotBlank() }.joinToString(", "), color = Muted, fontSize = 11.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(String.format("%,d FCFA", booking.totalXaf), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(booking.scheduledFor?.replace('T', ' ')?.take(16) ?: "Schedule pending", color = Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -556,7 +764,14 @@ private fun EmptyStateScreen(
 }
 
 @Composable
-private fun ProfileScreen(onExplore: () -> Unit) {
+private fun ProfileScreen(
+    signedIn: Boolean,
+    customerName: String,
+    customerPhone: String,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onExplore: () -> Unit
+) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp, 22.dp, 20.dp, 30.dp),
@@ -573,23 +788,31 @@ private fun ProfileScreen(onExplore: () -> Unit) {
                         Icon(Icons.Default.Person, null, tint = Emerald, modifier = Modifier.size(30.dp))
                     }
                     Spacer(Modifier.width(13.dp))
-                    Column {
-                        Text("Welcome to Nettio", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text("Personal account setup is coming soon.", color = Muted, fontSize = 11.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text(if (signedIn) customerName else "Welcome to Nettio", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(if (signedIn) customerPhone else "Sign in to manage your service activity.", color = Muted, fontSize = 11.sp)
                     }
                 }
             }
         }
-        item { ProfileOption("Personal details", "Manage your account information") }
+        item { ProfileOption("Personal details", if (signedIn) "Account details are linked to your verified phone" else "Sign in to view your account") }
         item { ProfileOption("Service area", "Choose where you need services") }
         item { ProfileOption("Help & support", "Get assistance with Nettio") }
         item { ProfileOption("App preferences", "Language and notifications") }
+        item {
+            Button(
+                onClick = if (signedIn) onSignOut else onSignIn,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = if (signedIn) ButtonDefaults.buttonColors(containerColor = Color(0xFF8A3D3D)) else ButtonDefaults.buttonColors()
+            ) { Text(if (signedIn) "Sign out" else "Sign in") }
+        }
         item {
             OutlinedButton(onClick = onExplore, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) {
                 Text("Explore services")
             }
         }
-        item { Text("Nettio v0.1 • Preview", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+        item { Text("Nettio v0.2 • Connected preview", color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
     }
 }
 
