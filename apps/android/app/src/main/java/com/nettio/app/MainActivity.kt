@@ -197,6 +197,10 @@ private fun Main() {
     var bookingsLoading by remember { mutableStateOf(false) }
     var bookingsReloadKey by remember { mutableIntStateOf(0) }
     var bookingsError by remember { mutableStateOf("") }
+    var notifications by remember { mutableStateOf(emptyList<NettioNotification>()) }
+    var notificationsLoading by remember { mutableStateOf(false) }
+    var notificationsError by remember { mutableStateOf("") }
+    var notificationsReloadKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(selectedTab, signedIn, bookingsReloadKey) {
         if (selectedTab == 2 && signedIn) {
@@ -212,6 +216,22 @@ private fun Main() {
                 }
             } finally {
                 bookingsLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(selectedTab, signedIn, notificationsReloadKey) {
+        if (selectedTab == 3 && signedIn) {
+            notificationsLoading = true
+            notificationsError = ""
+            try {
+                notifications = NettioApi.notifications(context)
+            } catch (error: Exception) {
+                notificationsError = error.message ?: "Unable to load your updates."
+                if (notificationsError.contains("session", ignoreCase = true) ||
+                    notificationsError.contains("sign in", ignoreCase = true)) signedIn = false
+            } finally {
+                notificationsLoading = false
             }
         }
     }
@@ -253,15 +273,45 @@ private fun Main() {
                         soft = Color(0xFFE8F1FC)
                     )
                 }
-                3 -> EmptyStateScreen(
-                    icon = R.drawable.ic_pin,
-                    title = "Nothing new for now",
-                    message = "Service updates and important notifications will appear here, so you always know what is happening.",
-                    buttonText = "Browse services",
-                    onAction = { selectedTab = 1 },
-                    accent = Color(0xFF9A73D2),
-                    soft = Color(0xFFF1EAFB)
-                )
+                3 -> if (signedIn) {
+                    NotificationListScreen(
+                        notifications = notifications,
+                        loading = notificationsLoading,
+                        error = notificationsError,
+                        onRetry = { notificationsReloadKey++ },
+                        onRead = { id ->
+                            scope.launch {
+                                try {
+                                    NettioApi.markNotificationRead(context, id)
+                                    notificationsReloadKey++
+                                } catch (error: Exception) {
+                                    notificationsError = error.message ?: "Unable to update notification."
+                                }
+                            }
+                        },
+                        onReadAll = {
+                            scope.launch {
+                                try {
+                                    NettioApi.markAllNotificationsRead(context)
+                                    notificationsReloadKey++
+                                } catch (error: Exception) {
+                                    notificationsError = error.message ?: "Unable to update notifications."
+                                }
+                            }
+                        },
+                        onExplore = { selectedTab = 1 }
+                    )
+                } else {
+                    EmptyStateScreen(
+                        icon = R.drawable.ic_pin,
+                        title = "Sign in to see your updates",
+                        message = "Booking, payment and provider updates will appear here.",
+                        buttonText = "Sign in",
+                        onAction = { showLogin = true },
+                        accent = Color(0xFF9A73D2),
+                        soft = Color(0xFFF1EAFB)
+                    )
+                }
                 else -> ProfileScreen(
                     signedIn = signedIn,
                     customerName = customerName,
@@ -370,6 +420,76 @@ private fun Main() {
             onChoose = { serviceArea = it; showAreaPicker = false },
             onDismiss = { showAreaPicker = false }
         )
+    }
+}
+
+@Composable
+private fun NotificationListScreen(
+    notifications: List<NettioNotification>,
+    loading: Boolean,
+    error: String,
+    onRetry: () -> Unit,
+    onRead: (String) -> Unit,
+    onReadAll: () -> Unit,
+    onExplore: () -> Unit
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Updates", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    Text("Booking and service updates from Nettio.", color = Muted, fontSize = 12.sp)
+                }
+                if (notifications.any { !it.isRead }) {
+                    TextButton(onClick = onReadAll) { Text("Mark all read") }
+                }
+            }
+        }
+        if (loading) item {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Emerald)
+            }
+        }
+        if (error.isNotBlank()) item {
+            Surface(color = Color(0xFFFFF1E9), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text(error, color = Ink, fontSize = 12.sp)
+                    TextButton(onClick = onRetry) { Text("Try again") }
+                }
+            }
+        }
+        if (!loading && notifications.isEmpty() && error.isBlank()) item {
+            EmptyInline("No updates yet", "When a payment or provider changes a booking status, the update will appear here.")
+            OutlinedButton(onClick = onExplore, modifier = Modifier.fillMaxWidth()) { Text("Explore services") }
+        }
+        items(notifications) { notification ->
+            Surface(
+                color = if (notification.isRead) White else Color(0xFFF0F7F1),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 1.dp
+            ) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(notification.title, Modifier.weight(1f), color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        if (!notification.isRead) {
+                            Surface(color = Emerald, shape = RoundedCornerShape(30.dp)) {
+                                Text("NEW", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text(notification.body, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(notification.createdAt.replace('T', ' ').take(16), color = Muted, fontSize = 10.sp)
+                        Spacer(Modifier.weight(1f))
+                        if (!notification.isRead) TextButton(onClick = { onRead(notification.id) }) { Text("Mark read") }
+                    }
+                }
+            }
+        }
     }
 }
 
