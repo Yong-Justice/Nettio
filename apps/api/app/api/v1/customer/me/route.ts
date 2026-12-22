@@ -19,9 +19,12 @@ export async function PATCH(request:Request){
     (phone!==null&&!/^\+237[26][0-9]{8}$/.test(phone))){
   return withCors(request,jsonError("Enter a valid full name, city and optional Cameroon phone number.",400,"INVALID_PROFILE"));
  }
+ if(!c.customer.email && phone!==c.customer.phone){
+  return withCors(request,jsonError("Add and verify an email address before changing the phone number on a legacy phone-only account.",409,"EMAIL_REQUIRED_FOR_PHONE_CHANGE"));
+ }
  try{
   const result=await getServerPool().query(
-   `update public.users set full_name=$2,city=$3,phone=$4
+   `update public.users set full_name=$2,city=$3,phone=$4,phone_verified_at=case when phone is distinct from $4 then null else phone_verified_at end
       where id=$1
       returning id,email,phone,full_name,city,locale`,
    [c.customer.userId,fullName,city,phone]
