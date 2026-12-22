@@ -60,7 +60,9 @@ export async function POST(request: Request) {
       await client.query("rollback");
       return withCors(request, jsonError("Unsupported payment provider.", 400, "INVALID_PROVIDER"));
     }
-    const returnUrl = process.env.NETTIO_PAYMENT_CALLBACK_URL ?? "";
+    const callback = new URL(process.env.NETTIO_PAYMENT_CALLBACK_URL ?? "");
+    callback.searchParams.set("reference", reference);
+    callback.searchParams.set("provider", provider);
     const checkout = await createProviderCheckout({
       provider,
       reference,
@@ -68,7 +70,7 @@ export async function POST(request: Request) {
       customerName: String(payment.full_name),
       customerPhone: String(payment.phone),
       customerEmail: email,
-      returnUrl,
+      returnUrl: callback.toString(),
       resourceDescription: "Nettio service booking " + reference
     });
     await client.query(
