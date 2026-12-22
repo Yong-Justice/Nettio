@@ -107,11 +107,13 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Canvas) {
                     if (splash) NettioSplash { splash = false }
                     else if (showIntro) {
-                        NettioWelcome { selectedServices, selectedCity, createAccount ->
+                        NettioWelcome { selectedServices, selectedCity, customerType, serviceFrequency, createAccount ->
                             prefs.edit()
                                 .putBoolean("seen", true)
                                 .putString("preferred_services", selectedServices.joinToString("|"))
                                 .putString("preferred_city", selectedCity)
+                                .putString("customer_type", customerType)
+                                .putString("service_frequency", serviceFrequency)
                                 .apply()
                             openRegistrationAfterOnboarding = createAccount
                             showIntro = false
@@ -167,6 +169,11 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
     var serviceArea by rememberSaveable {
         mutableStateOf(appPrefs.getString("preferred_city", "Select your area") ?: "Select your area")
     }
+    val preferredServices = remember {
+        appPrefs.getString("preferred_services", "").orEmpty().split("|").filter { it.isNotBlank() }
+    }
+    val customerTypePreference = remember { appPrefs.getString("customer_type", "Home") ?: "Home" }
+    val serviceFrequencyPreference = remember { appPrefs.getString("service_frequency", "As needed") ?: "As needed" }
     var showAreaPicker by remember { mutableStateOf(false) }
 
     var signedIn by remember { mutableStateOf(NettioApi.hasSavedSession(context)) }
@@ -289,6 +296,9 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
             when (tab) {
                 0 -> HomeScreen(
                     serviceArea = serviceArea,
+                    preferredServices = preferredServices,
+                    customerType = customerTypePreference,
+                    serviceFrequency = serviceFrequencyPreference,
                     onChooseArea = { showAreaPicker = true },
                     onExplore = { selectedTab = 1 },
                     onOpenCategory = { selectedCategory = it },
@@ -810,6 +820,9 @@ private fun BookingListScreen(
 @Composable
 private fun HomeScreen(
     serviceArea: String,
+    preferredServices: List<String>,
+    customerType: String,
+    serviceFrequency: String,
     onChooseArea: () -> Unit,
     onExplore: () -> Unit,
     onOpenCategory: (ServiceCategory) -> Unit,
@@ -828,8 +841,16 @@ private fun HomeScreen(
                 Column(Modifier.weight(1f)) {
                     Text("NETTIO", color = Forest, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text("Hello there 👋", color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("What can we help you with today?", color = Muted, fontSize = 13.sp)
+                    Text(
+                        if (customerType == "Business") "Welcome to Nettio 👋" else "Hello there 👋",
+                        color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (customerType == "Business") "Find services for your workplace."
+                        else if (serviceFrequency == "Regularly") "Your everyday services, made easier."
+                        else "What can we help you with today?",
+                        color = Muted, fontSize = 13.sp
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundIconButton(icon = Icons.Default.Notifications, description = "Updates", onClick = onUpdates)
@@ -900,14 +921,22 @@ private fun HomeScreen(
             }
         }
         item {
-            SectionHeading("Popular services", "See all", onExplore)
+            SectionHeading(
+                if (preferredServices.isNotEmpty()) "Picked for your needs" else "Popular services",
+                "See all",
+                onExplore
+            )
         }
-        items((categories.size + 1) / 2) { rowIndex ->
+        val orderedCategories = categories.sortedBy { category ->
+            val index = preferredServices.indexOf(category.name)
+            if (index < 0) Int.MAX_VALUE else index
+        }
+        items((orderedCategories.size + 1) / 2) { rowIndex ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val first = categories[rowIndex * 2]
+                val first = orderedCategories[rowIndex * 2]
                 ServiceCard(first, Modifier.weight(1f)) { onOpenCategory(first) }
-                if (rowIndex * 2 + 1 < categories.size) {
-                    val second = categories[rowIndex * 2 + 1]
+                if (rowIndex * 2 + 1 < orderedCategories.size) {
+                    val second = orderedCategories[rowIndex * 2 + 1]
                     ServiceCard(second, Modifier.weight(1f)) { onOpenCategory(second) }
                 } else {
                     Spacer(Modifier.weight(1f))
