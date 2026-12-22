@@ -1448,7 +1448,7 @@ private fun FloatingNavigationBar(
                 Icons.Default.Home,
                 Icons.Default.Menu,
                 Icons.Default.DateRange,
-                Icons.Default.Notifications,
+                Icons.Default.LocationOn,
                 Icons.Default.Person
             )
             tabNames.forEachIndexed { index, label ->
