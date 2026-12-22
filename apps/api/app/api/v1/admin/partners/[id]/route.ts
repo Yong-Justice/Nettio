@@ -64,13 +64,23 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
         `select
           exists(select 1 from public.partner_capabilities pc join public.services s on s.id=pc.service_id where pc.partner_id=$1 and pc.enabled=true and s.is_active=true) as has_capability,
           exists(select 1 from public.partner_coverage pc join public.service_areas a on a.id=pc.area_id where pc.partner_id=$1 and pc.enabled=true and a.is_active=true) as has_coverage,
+          exists(
+            select 1
+              from public.partner_capabilities cap
+              join public.services svc on svc.id=cap.service_id and svc.is_active=true
+              join public.partner_coverage cov on cov.partner_id=cap.partner_id and cov.enabled=true
+              join public.service_areas area on area.id=cov.area_id and area.is_active=true
+              join public.area_prices price on price.service_id=svc.id and price.area_id=area.id
+             where cap.partner_id=$1 and cap.enabled=true
+               and price.available=true and price.published=true
+          ) as has_published_customer_price,
           exists(select 1 from public.partner_availability pa where pa.partner_id=$1 and pa.enabled=true) as has_availability`,
         [id]
       );
       const config=ready.rows[0];
-      if(!config.has_capability||!config.has_coverage||!config.has_availability){
+      if(!config.has_capability||!config.has_coverage||!config.has_published_customer_price||!config.has_availability){
         await client.query("rollback");
-        return withCors(request,jsonError("Partner activation requires at least one active service capability, active coverage area and enabled availability window.",409,"PARTNER_SETUP_INCOMPLETE"));
+        return withCors(request,jsonError("Partner activation requires an active service capability, an active coverage area with a published customer price, and an enabled availability window.",409,"PARTNER_SETUP_INCOMPLETE"));
       }
     }
 
