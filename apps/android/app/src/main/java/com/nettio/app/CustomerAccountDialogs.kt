@@ -1,6 +1,8 @@
 package com.nettio.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -57,6 +59,8 @@ fun CustomerProfileDialog(
 
 @Composable
 fun SupportTicketDialog(
+    tickets: List<NettioSupportTicket>,
+    loading: Boolean,
     busy: Boolean,
     error: String,
     onDismiss: () -> Unit,
@@ -77,10 +81,42 @@ fun SupportTicketDialog(
     )
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Contact Nettio support", fontWeight = FontWeight.Bold) },
+        title = { Text("Help & support", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Create a support ticket. You can follow up with the Nettio team from your account.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("Your recent requests and messages to the Nettio team.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                when {
+                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    tickets.isEmpty() -> Text("You have not contacted support yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    else -> {
+                        Text("Recent requests", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        tickets.take(4).forEach { ticket ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(13.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text(ticket.reference, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(ticket.status.replace('_', ' ').replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Text(ticket.subject, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    if (ticket.lastMessage.isNotBlank()) {
+                                        Text(ticket.lastMessage.take(150), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 3)
+                                    }
+                                    if (ticket.updatedAt.isNotBlank()) {
+                                        Text(ticket.updatedAt.replace('T', ' ').take(16), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Text("Create a new request", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 categories.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         row.forEach { (key, label) ->
@@ -106,7 +142,7 @@ fun SupportTicketDialog(
                 if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Send request")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Close") } },
         shape = RoundedCornerShape(22.dp)
     )
 }
