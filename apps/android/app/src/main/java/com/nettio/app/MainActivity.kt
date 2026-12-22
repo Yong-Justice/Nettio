@@ -196,7 +196,6 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
     var supportBusy by remember { mutableStateOf(false) }
     var supportError by remember { mutableStateOf("") }
     var showPreferences by remember { mutableStateOf(false) }
-    var appLanguage by rememberSaveable { mutableStateOf(appPrefs.getString("language", "en") ?: "en") }
     var notificationsEnabled by rememberSaveable { mutableStateOf(appPrefs.getBoolean("notifications_enabled", true)) }
 
     var mapReports by remember { mutableStateOf(emptyList<NettioEnvironmentReport>()) }
@@ -300,6 +299,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                     preferredServices = preferredServices,
                     customerType = customerTypePreference,
                     serviceFrequency = serviceFrequencyPreference,
+                    showUpdateButton = notificationsEnabled,
                     onChooseArea = { showAreaPicker = true },
                     onExplore = { selectedTab = 1 },
                     onOpenCategory = { selectedCategory = it },
@@ -349,9 +349,9 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                         customerCity = customerCity,
                         customerPhone = customerPhone,
                         onSignIn = { showLogin = true },
-                        onEditProfile = { showEditProfile = true; profileError = "" },
+                        onEditProfile = { if (signedIn) { showEditProfile = true; profileError = "" } else showLogin = true },
                         onChooseCity = { showAreaPicker = true },
-                        onSupport = { showSupport = true; supportError = "" },
+                        onSupport = { if (signedIn) { showSupport = true; supportError = "" } else showLogin = true },
                         onPreferences = { showPreferences = true },
                         onOpenPartnerWorkspace = { showPartnerWorkspace = true },
                         onSignOut = {
@@ -570,13 +570,11 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
 
     if (showPreferences) {
         AppPreferencesDialog(
-            language = appLanguage,
             notificationsEnabled = notificationsEnabled,
             onDismiss = { showPreferences = false },
-            onSave = { language, enabled ->
-                appLanguage = language
+            onSave = { enabled ->
                 notificationsEnabled = enabled
-                appPrefs.edit().putString("language", language).putBoolean("notifications_enabled", enabled).apply()
+                appPrefs.edit().putBoolean("notifications_enabled", enabled).apply()
                 showPreferences = false
             }
         )
@@ -845,6 +843,7 @@ private fun HomeScreen(
     preferredServices: List<String>,
     customerType: String,
     serviceFrequency: String,
+    showUpdateButton: Boolean,
     onChooseArea: () -> Unit,
     onExplore: () -> Unit,
     onOpenCategory: (ServiceCategory) -> Unit,
@@ -875,7 +874,7 @@ private fun HomeScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RoundIconButton(icon = Icons.Default.Notifications, description = "Updates", onClick = onUpdates)
+                    if (showUpdateButton) RoundIconButton(icon = Icons.Default.Notifications, description = "Updates", onClick = onUpdates)
                     RoundIconButton(icon = Icons.Default.Person, description = "Profile", onClick = onProfile)
                 }
             }
