@@ -5,7 +5,8 @@ export async function POST(request:Request){
  let body:Record<string,unknown>;try{body=await request.json()}catch{return withCors(request,jsonError("Invalid registration request.",400,"INVALID_PAYLOAD"))}
  try{
   const result=await customerRegister({
-   phone:String(body.phone??""),fullName:String(body.full_name??""),
+   email:String(body.email??""),phone:body.phone==null?"":String(body.phone),
+   fullName:String(body.full_name??""),city:String(body.city??""),
    password:String(body.password??""),locale:String(body.locale??"en"),
    verificationToken:String(body.verification_token??"")
   },request);

@@ -17,7 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class NettioCustomer(val id: String, val fullName: String, val phone: String)
+data class NettioCustomer(val id: String, val fullName: String, val email: String, val city: String, val phone: String?)
 data class NettioService(val id: String, val slug: String, val division: String, val nameEn: String, val nameFr: String, val unit: String)
 data class NettioArea(val id: String, val city: String, val neighborhood: String)
 data class NettioPrice(val slug: String, val nameEn: String, val city: String, val neighborhood: String, val unitPriceXaf: Int, val minFeeXaf: Int, val unit: String)
@@ -31,6 +31,18 @@ data class NettioBooking(
     val city: String,
     val neighborhood: String,
     val scheduledFor: String?
+)
+data class NettioEnvironmentReport(
+    val id: String,
+    val title: String,
+    val reportType: String,
+    val status: String,
+    val description: String,
+    val address: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val city: String,
+    val neighborhood: String
 )
 data class NettioNotification(
     val id: String,
@@ -271,13 +283,13 @@ object NettioApi {
         result.body
     }
 
-    suspend fun login(context: Context, phone: String, password: String): NettioCustomer {
-        val normalized = phone.trim().replace(" ", "")
+    suspend fun login(context: Context, identifier: String, password: String): NettioCustomer {
+        val normalized = identifier.trim()
         val response = request(
             context,
             "/api/v1/customer/auth/login",
             method = "POST",
-            body = JSONObject().put("phone", normalized).put("password", password),
+            body = JSONObject().put("email", normalized).put("password", password),
             authenticated = false
         )
         persistSession(context, response)
@@ -286,7 +298,9 @@ object NettioApi {
         return NettioCustomer(
             id = customer.optString("id"),
             fullName = customer.optString("fullName", "Nettio customer"),
-            phone = customer.optString("phone", normalized)
+            email = customer.optString("email"),
+            city = customer.optString("city"),
+            phone = customer.optString("phone").takeIf { it.isNotBlank() && it != "null" }
         )
     }
 
@@ -390,22 +404,22 @@ object NettioApi {
         }
     }
 
-    suspend fun requestSignupOtp(context: Context, phone: String) {
+    suspend fun requestSignupOtp(context: Context, email: String) {
         request(
             context,
             "/api/v1/customer/auth/otp/request",
             method = "POST",
-            body = JSONObject().put("phone", phone.trim().replace(" ", "")).put("purpose", "signup"),
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "signup"),
             authenticated = false
         )
     }
 
-    suspend fun verifySignupOtp(context: Context, phone: String, code: String): String {
+    suspend fun verifySignupOtp(context: Context, email: String, code: String): String {
         val response = request(
             context,
             "/api/v1/customer/auth/otp/verify",
             method = "POST",
-            body = JSONObject().put("phone", phone.trim().replace(" ", "")).put("purpose", "signup").put("code", code.trim()),
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "signup").put("code", code.trim()),
             authenticated = false
         )
         return response.optJSONObject("data")?.optString("verificationToken")
@@ -416,20 +430,25 @@ object NettioApi {
     suspend fun register(
         context: Context,
         fullName: String,
+        email: String,
+        city: String,
         phone: String,
         password: String,
         verificationToken: String
     ): NettioCustomer {
+        val body = JSONObject()
+            .put("full_name", fullName.trim())
+            .put("email", email.trim().lowercase())
+            .put("city", city.trim())
+            .put("password", password)
+            .put("locale", "en")
+            .put("verification_token", verificationToken)
+        if (phone.isNotBlank()) body.put("phone", phone.trim().replace(" ", ""))
         val response = request(
             context,
             "/api/v1/customer/auth/register",
             method = "POST",
-            body = JSONObject()
-                .put("full_name", fullName.trim())
-                .put("phone", phone.trim().replace(" ", ""))
-                .put("password", password)
-                .put("locale", "en")
-                .put("verification_token", verificationToken),
+            body = body,
             authenticated = false
         )
         persistSession(context, response)
@@ -438,9 +457,129 @@ object NettioApi {
         return NettioCustomer(
             id = customer.optString("id"),
             fullName = customer.optString("fullName", fullName),
-            phone = customer.optString("phone", phone)
+            email = customer.optString("email", email.trim()),
+            city = customer.optString("city", city.trim()),
+            phone = customer.optString("phone").takeIf { it.isNotBlank() && it != "null" }
         )
     }
+
+    suspend fun requestPasswordResetOtp(context: Context, email: String) {
+        request(
+            context,
+            "/api/v1/customer/auth/otp/request",
+            method = "POST",
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "password_reset"),
+            authenticated = false
+        )
+    }
+
+    suspend fun verifyPasswordResetOtp(context: Context, email: String, code: String): String {
+        val response = request(
+            context,
+            "/api/v1/customer/auth/otp/verify",
+            method = "POST",
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "password_reset").put("code", code.trim()),
+            authenticated = false
+        )
+        return response.optJSONObject("data")?.optString("verificationToken")
+            ?.takeIf { !it.isNullOrBlank() }
+            ?: throw IOException("The verification response did not contain a token.")
+    }
+
+    suspend fun resetCustomerPassword(context: Context, email: String, password: String, verificationToken: String) {
+        request(
+            context,
+            "/api/v1/customer/auth/password-reset",
+            method = "POST",
+            body = JSONObject()
+                .put("email", email.trim().lowercase())
+                .put("password", password)
+                .put("verification_token", verificationToken),
+            authenticated = false
+        )
+    }
+
+    suspend fun customerProfile(context: Context): NettioCustomer {
+        val response = request(context, "/api/v1/customer/me")
+        val customer = response.optJSONObject("data")
+            ?: throw IOException("Your profile could not be loaded.")
+        return NettioCustomer(
+            id = customer.optString("id"),
+            fullName = customer.optString("full_name"),
+            email = customer.optString("email"),
+            city = customer.optString("city"),
+            phone = customer.optString("phone").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+
+    suspend fun updateCustomerProfile(
+        context: Context,
+        fullName: String,
+        city: String,
+        phone: String
+    ): NettioCustomer {
+        val body = JSONObject()
+            .put("full_name", fullName.trim())
+            .put("city", city.trim())
+            .put("phone", phone.trim().replace(" ", ""))
+        val response = request(context, "/api/v1/customer/me", method = "PATCH", body = body)
+        val customer = response.optJSONObject("data")
+            ?: throw IOException("Your profile could not be updated.")
+        return NettioCustomer(
+            id = customer.optString("id"),
+            fullName = customer.optString("full_name"),
+            email = customer.optString("email"),
+            city = customer.optString("city"),
+            phone = customer.optString("phone").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+
+    suspend fun communityMapReports(context: Context): List<NettioEnvironmentReport> {
+        val response = request(context, "/api/v1/environment/map", authenticated = false)
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val lat = item.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
+                val lng = item.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
+                add(NettioEnvironmentReport(
+                    id = item.optString("id"),
+                    title = item.optString("title"),
+                    reportType = item.optString("report_type"),
+                    status = item.optString("status"),
+                    description = item.optString("description"),
+                    address = item.optString("address_text"),
+                    latitude = lat,
+                    longitude = lng,
+                    city = item.optString("city"),
+                    neighborhood = item.optString("neighborhood")
+                ))
+            }
+        }
+    }
+
+    suspend fun submitEnvironmentReport(
+        context: Context,
+        reportType: String,
+        title: String,
+        description: String,
+        address: String,
+        latitude: Double?,
+        longitude: Double?
+    ) {
+        val body = JSONObject()
+            .put("report_type", reportType)
+            .put("title", title.trim())
+            .put("description", description.trim())
+            .put("address_text", address.trim())
+        if (latitude != null && longitude != null) {
+            body.put("latitude", latitude)
+            body.put("longitude", longitude)
+        }
+        request(context, "/api/v1/customer/environment/reports", method = "POST", body = body)
+    }
+
+
 
     suspend fun createBooking(
         context: Context,
@@ -750,6 +889,42 @@ object NettioApi {
             "/api/v1/partner/orders/" + orderId + "/status",
             method = "POST",
             body = JSONObject().put("status", status)
+        )
+    }
+
+    suspend fun myEnvironmentReports(context: Context): List<NettioEnvironmentReport> {
+        val response = request(context, "/api/v1/customer/environment/reports")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val lat = item.optDouble("latitude", Double.NaN).takeIf { it.isFinite() }
+                val lng = item.optDouble("longitude", Double.NaN).takeIf { it.isFinite() }
+                add(NettioEnvironmentReport(
+                    id = item.optString("id"),
+                    title = item.optString("title"),
+                    reportType = item.optString("report_type"),
+                    status = item.optString("status"),
+                    description = item.optString("description"),
+                    address = item.optString("address_text"),
+                    latitude = lat,
+                    longitude = lng,
+                    city = "",
+                    neighborhood = ""
+                ))
+            }
+        }
+    }
+
+    suspend fun createSupportTicket(context: Context, category: String, subject: String, message: String) {
+        request(
+            context,
+            "/api/v1/customer/support/tickets",
+            method = "POST",
+            body = JSONObject()
+                .put("category", category)
+                .put("subject", subject.trim())
+                .put("message", message.trim())
         )
     }
 
