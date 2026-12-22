@@ -334,7 +334,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
                     myReports = myMapReports,
                     loading = mapLoading,
                     error = mapError,
-                    city = if (customerCity.isNotBlank()) customerCity else serviceArea,
+                    city = if (serviceArea != "Select your area") serviceArea.substringBefore(" - ").substringBefore(",").trim() else customerCity,
                     signedIn = signedIn,
                     onRefresh = { mapReloadKey++ },
                     onReport = { showReportDialog = true },
@@ -493,6 +493,7 @@ private fun Main(openRegistrationInitially: Boolean = false, onInitialRegistrati
             currentArea = serviceArea,
             onChoose = {
                 serviceArea = it
+                appPrefs.edit().putString("preferred_city", it).apply()
                 if (customerCity.isBlank()) customerCity = it.substringBefore(" - ").substringBefore(",")
                 showAreaPicker = false
             },
