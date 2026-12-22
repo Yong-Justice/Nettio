@@ -29,7 +29,7 @@ export async function POST(request:Request){
  try{
   await client.query("begin");
   if(orderId){
-   const own=await client.query("select 1 from public.orders where id=$1 and customer_id=$2 union all select 1 from public.customer_product_orders where id=$1 and customer_id=$2 limit 1",[orderId,c.customer.userId]);
+   const own=await client.query("select 1 from public.orders where id=$1 and customer_id=$2 limit 1",[orderId,c.customer.userId]);
    if(own.rowCount!==1){await client.query("rollback");return withCors(request,jsonError("That order was not found on your account.",404,"ORDER_NOT_FOUND"));}
   }
   const ref=ticketRef();
