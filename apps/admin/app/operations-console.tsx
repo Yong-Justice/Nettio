@@ -519,11 +519,25 @@ export default function OperationsConsole() {
     try {
       await apiRequest(`/api/v1/admin/partners/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ verification_status: "verified", operating_status: "paused", accepting_jobs: false })
+        body: JSON.stringify({ verification_status: "verified" })
       });
       setNotice("Partner verified. It remains paused until coverage, availability and pricing are configured.");
       void loadSection();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Partner update failed."); }
+  }
+
+  async function togglePartnerJobs(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id || row.verification_status !== "verified") return;
+    const enabling = row.accepting_jobs !== true;
+    if (enabling && !window.confirm("Enable new job offers for this verified partner? Nettio will check service capability, coverage and availability first.")) return;
+    if (!enabling && !window.confirm("Pause new job offers for this partner? Existing accepted jobs will remain assigned.")) return;
+    await runRowMutation(
+      "/api/v1/admin/partners/" + encodeURIComponent(id),
+      "PATCH",
+      { operating_status: enabling ? "active" : "paused", accepting_jobs: enabling },
+      enabling ? "Partner is now accepting new jobs." : "Partner paused for new offers. Existing assignments remain."
+    );
   }
 
   async function advanceDispatch(row: Row) {
@@ -898,6 +912,7 @@ export default function OperationsConsole() {
                 loading={loading}
                 permissions={staff?.permissions ?? []}
                 onApprovePartner={partnerApproval}
+                onTogglePartnerJobs={togglePartnerJobs}
                 onToggleService={toggleService}
                 onAdvanceDispatch={advanceDispatch}
                 onRefundDecision={decideRefund}
@@ -994,12 +1009,13 @@ function AttentionRow({ label, value, onClick }: { label: string; value?: number
 }
 
 function DataTable({
-  section, rows, loading, permissions, compact = false, onApprovePartner, onToggleService, onAdvanceDispatch,
+  section, rows, loading, permissions, compact = false, onApprovePartner, onTogglePartnerJobs, onToggleService, onAdvanceDispatch,
   onRefundDecision, onModerateReview, onEnvironmentAction, onTicketStatus, onWastePlanStatus,
   onApprovePayout, onCredentialStatus, onToggleProduct, onReplyTicket, onOpenPartnerDocument, onReviewPartnerDocument
 }: {
   section: string; rows: Row[]; loading: boolean; permissions: string[]; compact?: boolean;
   onApprovePartner?: (row: Row) => void;
+  onTogglePartnerJobs?: (row: Row) => void;
   onToggleService?: (row: Row) => void;
   onAdvanceDispatch?: (row: Row) => void;
   onRefundDecision?: (row: Row, status: "approved" | "rejected") => void;
@@ -1017,6 +1033,7 @@ function DataTable({
   const configured = columns[section] ?? [];
   const visibleColumns = compact ? configured.slice(0, 6) : configured;
   const canApprove = permissions.includes("partners.verify");
+  const canManagePartners = permissions.includes("partners.manage");
   const canEditServices = permissions.includes("services.manage");
   const canManageDispatch = permissions.includes("dispatch.manage");
   const canRefund = permissions.includes("refunds.manage");
@@ -1029,7 +1046,7 @@ function DataTable({
   const canProducts = permissions.includes("products.manage");
   const canReviewPartnerDocuments = permissions.includes("partners.verify");
   const hasActions = !compact && (
-    (section === "partners" && canApprove) ||
+    (section === "partners" && (canApprove || canManagePartners)) ||
     (section === "services" && canEditServices) ||
     (section === "dispatch" && canManageDispatch) ||
     (section === "refunds" && canRefund) ||
@@ -1054,7 +1071,7 @@ function DataTable({
           {rows.map((row, index) => (
             <tr key={String(row.id ?? row.booking_reference ?? row.intake_code ?? index)}>
               {visibleColumns.map((column) => <td key={column.key}><CellValue row={row} column={column} /></td>)}
-              {!compact && section==="partners" && canApprove ? <td className="actions-cell">{row.verification_status==="pending_review" ? <button className="row-action" onClick={() => onApprovePartner?.(row)}>Verify partner</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section==="partners" && (canApprove || canManagePartners) ? <td className="actions-cell">{row.verification_status==="pending_review" && canApprove ? <button className="row-action" onClick={() => onApprovePartner?.(row)}>Verify partner</button> : row.verification_status==="verified" && canManagePartners ? <button className="row-action" onClick={() => onTogglePartnerJobs?.(row)}>{row.accepting_jobs===true ? "Pause jobs" : "Enable jobs"}</button> : <span className="table-muted">—</span>}</td> : null}
               {!compact && section==="services" && canEditServices ? <td className="actions-cell"><button className="row-action" onClick={() => onToggleService?.(row)}>{row.is_active===true ? "Hide service" : "Publish service"}</button></td> : null}
               {!compact && section==="dispatch" && canManageDispatch ? <td className="actions-cell">{["received","finding_provider","unfilled"].includes(String(row.status)) ? <button className="row-action" onClick={() => onAdvanceDispatch?.(row)}>Offer next</button> : <span className="table-muted">—</span>}</td> : null}
               {!compact && section === "refunds" && canRefund ? <td className="actions-cell">{row.status === "requested" ? <><button className="row-action" onClick={() => onRefundDecision?.(row, "approved")}>Approve request</button><button className="row-action subtle" onClick={() => onRefundDecision?.(row, "rejected")}>Reject</button></> : <span className="table-muted">—</span>}</td> : null}
