@@ -42,7 +42,7 @@ export async function advanceDispatchRequest(requestId: string): Promise<Dispatc
     }
 
     const active = await client.query(
-      "select id,partner_id,expires_at,offer_sequence,matching_radius_km from public.dispatch_offers " +
+      "select id,partner_id,expires_at,offer_sequence,matching_radius_km,distance_m from public.dispatch_offers " +
       "where request_id=$1 and status='offered' and expires_at>now() order by offer_sequence desc limit 1",
       [requestId]
     );
@@ -53,7 +53,8 @@ export async function advanceDispatchRequest(requestId: string): Promise<Dispatc
         state: "waiting", requestId, offerId: row.id, partnerId: row.partner_id,
         expiresAt: new Date(row.expires_at).toISOString(),
         offerSequence: row.offer_sequence,
-        matchingRadiusKm: Number(row.matching_radius_km)
+        matchingRadiusKm: Number(row.matching_radius_km),
+        distanceM: row.distance_m == null ? null : Number(row.distance_m)
       };
     }
 
@@ -178,6 +179,7 @@ export async function advanceDispatchRequest(requestId: string): Promise<Dispatc
 
 async function markUnfilled(client: PoolClient, requestId: string, orderId: string) {
   await client.query("update public.dispatch_requests set status='unfilled',updated_at=now() where id=$1",[requestId]);
+  await client.query("update public.orders set status='finding_provider',updated_at=now() where id=$1 and status='received'",[orderId]);
   await client.query(
     "insert into public.order_status_events(order_id,actor_type,status,public_message_en,public_message_fr,metadata) " +
     "values($1,'system','finding_provider'," +
