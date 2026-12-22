@@ -58,7 +58,7 @@ private val onboardingCities = listOf(
 
 @Composable
 fun NettioWelcome(
-    onComplete: (List<String>, String, Boolean) -> Unit
+    onComplete: (List<String>, String, String, String, Boolean) -> Unit
 ) {
     var step by remember { mutableIntStateOf(0) }
     var selectedServices by remember { mutableStateOf(setOf("Home cleaning", "Waste collection")) }
@@ -78,7 +78,7 @@ fun NettioWelcome(
                 Text("NETTIO", color = Color(0xFF176C54), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                 Spacer(Modifier.weight(1f))
                 if (step > 0) {
-                    TextButton(onClick = { onComplete(selectedServices.toList(), city, false) }) {
+                    TextButton(onClick = { onComplete(selectedServices.toList(), city, customerType, frequency, false) }) {
                         Text("Skip", color = Color(0xFF718078), fontSize = 12.sp)
                     }
                 }
@@ -261,7 +261,7 @@ fun NettioWelcome(
                 }
             } else {
                 Button(
-                    onClick = { onComplete(selectedServices.toList(), city, true) },
+                    onClick = { onComplete(selectedServices.toList(), city, customerType, frequency, true) },
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(17.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF176C54))
