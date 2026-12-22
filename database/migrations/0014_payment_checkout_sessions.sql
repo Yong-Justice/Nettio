@@ -8,3 +8,6 @@ ALTER TABLE public.payments
 CREATE UNIQUE INDEX IF NOT EXISTS payments_provider_transaction_uidx
   ON public.payments(provider, provider_transaction_id)
   WHERE provider_transaction_id IS NOT NULL;
+
+-- Payment webhook handlers execute this restricted SECURITY DEFINER function.
+GRANT EXECUTE ON FUNCTION public.confirm_payment(text,text,text,integer) TO nettio_backend;
