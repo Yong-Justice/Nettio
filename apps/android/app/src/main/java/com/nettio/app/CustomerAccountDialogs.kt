@@ -73,6 +73,8 @@ fun SupportTicketDialog(
         "booking" to "Booking",
         "payment" to "Payment",
         "partner" to "Service partner",
+        "agent" to "Field agent",
+        "product" to "Products",
         "waste" to "Waste collection",
         "laundry" to "Laundry",
         "rental" to "Equipment rental",
