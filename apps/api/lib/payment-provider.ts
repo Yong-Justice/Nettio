@@ -92,7 +92,8 @@ export async function createProviderCheckout(input: CheckoutInput): Promise<Chec
   if (baseUrl.protocol !== "https:" || !(baseUrl.hostname === "api.saspay.me" || baseUrl.hostname.endsWith(".saspay.me"))) {
     throw new Error("SASPAY_API_BASE_URL must be the verified HTTPS SasPay API host.");
   }
-  const base = baseUrl.toString().replace(/\\/+$/, "");
+  let base = baseUrl.toString();
+  while (base.endsWith("/")) base = base.slice(0, -1);
   const body = await providerRequest(base + "/checkout-sessions/", {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
