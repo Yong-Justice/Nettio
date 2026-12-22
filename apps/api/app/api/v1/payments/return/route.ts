@@ -4,9 +4,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({
+  const entities: Record<string, string> = {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
-  }[char] ?? char));
+  };
+  return value.replace(/[&<>"']/g, (char) => entities[char] ?? char);
 }
 
 export async function GET(request: Request) {
