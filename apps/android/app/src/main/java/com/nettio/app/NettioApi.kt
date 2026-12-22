@@ -932,10 +932,9 @@ object NettioApi {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val messages = item.optJSONArray("messages")
-                val lastMessage = messages
-                    ?.optJSONObject((messages.length() - 1).coerceAtLeast(0))
-                    ?.optString("message")
-                    .orEmpty()
+                val lastMessage = if (messages != null && messages.length() > 0) {
+                    messages.optJSONObject(messages.length() - 1)?.optString("message").orEmpty()
+                } else ""
                 add(NettioSupportTicket(
                     id = item.optString("id"),
                     reference = item.optString("ticket_reference"),
