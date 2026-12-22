@@ -15,7 +15,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   await client.query("begin");
   const result=await client.query(
    `select x.id,x.request_id,x.status,x.expires_at,d.order_id,d.status as request_status,
-           p.id as partner_id,p.owner_user_id,p.active_jobs,p.service_capacity
+           p.id as partner_id,p.owner_user_id,p.active_jobs,p.service_capacity,p.verification_status,p.operating_status,p.accepting_jobs
       from public.dispatch_offers x
       join public.dispatch_requests d on d.id=x.request_id
       join public.partner_profiles p on p.id=x.partner_id
@@ -37,12 +37,17 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
    outcome="declined";
    await client.query("commit");
   }else{
+   if(row.verification_status!=="verified"||row.operating_status!=="active"||row.accepting_jobs!==true){
+    await client.query("update public.dispatch_offers set status='declined',responded_at=now(),response_source='system' where id=$1",[id]);
+    outcome="declined";
+    await client.query("commit");
+    return withCors(request,jsonError("Your partner status changed before acceptance. This offer has been released to the next provider.",409,"PARTNER_NO_LONGER_ACCEPTING"));
+   }
    if(Number(row.active_jobs)>=Number(row.service_capacity)){
     await client.query("update public.dispatch_offers set status='declined',responded_at=now(),response_source='partner_app' where id=$1",[id]);
     await client.query("commit");
     return withCors(request,jsonError("Your active job capacity is full. The offer has been declined.",409,"PARTNER_AT_CAPACITY"));
    }
-   const order=await client.query("select customer_id from public.orders where id=$1",[row.order_id]);
    await client.query("update public.dispatch_offers set status='accepted',responded_at=now(),response_source='partner_app' where id=$1",[id]);
    await client.query("update public.dispatch_offers set status='cancelled',responded_at=now(),response_source='system' where request_id=$1 and id<>$2 and status='offered'",[row.request_id,id]);
    await client.query("update public.dispatch_requests set status='provider_confirmed',provider_confirmed_at=now(),updated_at=now() where id=$1",[row.request_id]);
@@ -54,7 +59,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
        'A verified provider has accepted your request.',
        'Un prestataire vérifié a accepté votre demande.',
        jsonb_build_object('partner_id',$3,'dispatch_request_id',$4))`,
-    [row.order_id,order.rows[0]?.customer_id??null,row.partner_id,row.request_id]
+    [row.order_id,c.partner.customer.userId,row.partner_id,row.request_id]
    );
    outcome="accepted";
    await client.query("commit");

@@ -32,7 +32,10 @@ export function jsonError(message: string, status = 500, code = "REQUEST_FAILED"
 }
 
 export function allowedOrigins(): Set<string> {
-  return new Set((process.env.ADMIN_APP_ORIGINS ?? "").split(",").map((v) => v.trim()).filter(Boolean));
+  return new Set([
+    ...(process.env.ADMIN_APP_ORIGINS ?? "").split(","),
+    ...(process.env.CUSTOMER_APP_ORIGINS ?? "").split(",")
+  ].map((v) => v.trim()).filter(Boolean));
 }
 
 export function withCors(request: Request, response: Response): Response {
@@ -42,7 +45,7 @@ export function withCors(request: Request, response: Response): Response {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Credentials", "true");
     headers.set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Requested-With,X-Nettio-Access-Token");
+    headers.set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Requested-With,X-Nettio-Access-Token,Idempotency-Key");
     headers.set("Access-Control-Max-Age", "600");
     headers.append("Vary", "Origin");
   }

@@ -312,6 +312,10 @@ export default function OperationsConsole() {
   const [inviteRole, setInviteRole] = useState("support");
   const [inviteUrl, setInviteUrl] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [ticketReply, setTicketReply] = useState<{id:string;reference:string}|null>(null);
+  const [ticketMessage, setTicketMessage] = useState("");
+  const [ticketInternalOnly, setTicketInternalOnly] = useState(false);
+  const [ticketReplyBusy, setTicketReplyBusy] = useState(false);
   const [areaFormOpen, setAreaFormOpen] = useState(false);
   const [areaCity, setAreaCity] = useState("");
   const [areaNeighborhood, setAreaNeighborhood] = useState("");
@@ -515,11 +519,25 @@ export default function OperationsConsole() {
     try {
       await apiRequest(`/api/v1/admin/partners/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ verification_status: "verified", operating_status: "paused", accepting_jobs: false })
+        body: JSON.stringify({ verification_status: "verified" })
       });
       setNotice("Partner verified. It remains paused until coverage, availability and pricing are configured.");
       void loadSection();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Partner update failed."); }
+  }
+
+  async function togglePartnerJobs(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id || row.verification_status !== "verified") return;
+    const enabling = row.accepting_jobs !== true;
+    if (enabling && !window.confirm("Enable new job offers for this verified partner? Nettio will check service capability, coverage and availability first.")) return;
+    if (!enabling && !window.confirm("Pause new job offers for this partner? Existing accepted jobs will remain assigned.")) return;
+    await runRowMutation(
+      "/api/v1/admin/partners/" + encodeURIComponent(id),
+      "PATCH",
+      { operating_status: enabling ? "active" : "paused", accepting_jobs: enabling },
+      enabling ? "Partner is now accepting new jobs." : "Partner paused for new offers. Existing assignments remain."
+    );
   }
 
   async function advanceDispatch(row: Row) {
@@ -556,9 +574,163 @@ export default function OperationsConsole() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Service update failed."); }
   }
 
+  async function runRowMutation(path: string, method: "PATCH" | "POST", body: Record<string, unknown>, success: string) {
+    try {
+      await apiRequest(path, { method, body: JSON.stringify(body) });
+      setNotice(success);
+      setError("");
+      void loadSection();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The record could not be updated.");
+    }
+  }
+
+  async function decideRefund(row: Row, status: "approved" | "rejected") {
+    const id = String(row.id ?? "");
+    if (!id || !window.confirm((status === "approved" ? "Approve" : "Reject") + " this refund request? This does not transfer or return money.")) return;
+    await runRowMutation("/api/v1/admin/refunds", "PATCH", { id, status },
+      status === "approved" ? "Refund request approved for provider processing. No money has moved." : "Refund request rejected.");
+  }
+
+  async function moderateReview(row: Row, moderation_status: "published" | "hidden") {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    await runRowMutation("/api/v1/admin/reviews/" + encodeURIComponent(id), "PATCH", { moderation_status },
+      moderation_status === "published" ? "Customer review published." : "Customer review hidden.");
+  }
+
+  async function updateEnvironmentReport(row: Row, status: "under_review" | "referred" | "resolved" | "rejected") {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    let referred_to: string | null = null;
+    if (status === "referred") {
+      const target = window.prompt("Organisation or authority receiving this referral:");
+      if (!target || !target.trim()) return;
+      referred_to = target.trim().slice(0, 180);
+    }
+    await runRowMutation("/api/v1/admin/environment/reports/" + encodeURIComponent(id), "PATCH", { status, referred_to },
+      status === "referred" ? "Environmental report referred. This does not promise direct cleanup." :
+      status === "resolved" ? "Environmental report marked resolved." :
+      status === "rejected" ? "Environmental report rejected." : "Environmental report moved into review.");
+  }
+
+  async function updateTicket(row: Row, status: "in_progress" | "waiting_customer" | "resolved" | "closed") {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    if ((status === "resolved" || status === "closed") && !window.confirm("Mark this support ticket as " + status.replace("_", " ") + "?")) return;
+    await runRowMutation("/api/v1/admin/support/tickets", "PATCH", {
+      id, status, priority: String(row.priority ?? "normal")
+    }, "Support ticket updated to " + status.replace("_", " ") + ".");
+  }
+
+  async function updateWastePlan(row: Row, status: "active" | "paused" | "cancelled") {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    await runRowMutation("/api/v1/admin/waste/plans", "PATCH", { id, status }, "Waste plan updated to " + status + ".");
+  }
+
+  async function approvePayout(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id || !window.confirm("Approve this payout draft? This is internal approval only; no partner transfer will happen.")) return;
+    await runRowMutation("/api/v1/admin/payouts/" + encodeURIComponent(id) + "/approve", "POST", {},
+      "Payout approved for processing. No money has moved.");
+  }
+
+  async function updateAgentCredential(row: Row, status: "returned" | "revoked" | "lost") {
+    const id = String(row.agent_id ?? "");
+    const credentialId = String(row.id ?? "");
+    if (!id || !credentialId) return;
+    if (!window.confirm("Mark this official Nettio credential as " + status + "?")) return;
+    await runRowMutation("/api/v1/admin/agents/" + encodeURIComponent(id) + "/credentials", "PATCH",
+      { credential_id: credentialId, status }, "Agent credential marked " + status + ".");
+  }
+
+  async function toggleProduct(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    const publishing = row.is_published !== true;
+    await runRowMutation("/api/v1/admin/products", "PATCH", {
+      id, name_en: String(row.name_en ?? ""), name_fr: String(row.name_fr ?? ""),
+      category: String(row.category ?? ""), nettio_retail_price_xaf: Number(row.nettio_retail_price_xaf),
+      is_published: publishing
+    }, publishing ? "Product published in the customer catalogue." : "Product hidden from the customer catalogue.");
+  }
+
+  async function replyToTicket(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    setTicketReply({ id, reference: String(row.ticket_reference ?? id) });
+    setTicketMessage("");
+    setTicketInternalOnly(false);
+  }
+
+  async function submitTicketReply(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ticketReply || ticketReplyBusy || !ticketMessage.trim()) return;
+    setTicketReplyBusy(true);
+    setError("");
+    try {
+      await apiRequest("/api/v1/admin/support/tickets/" + encodeURIComponent(ticketReply.id) + "/messages", {
+        method: "POST",
+        body: JSON.stringify({ message: ticketMessage.trim(), internal_only: ticketInternalOnly })
+      });
+      setNotice(ticketInternalOnly ? "Internal support note saved." : "Customer reply recorded.");
+      setTicketReply(null);
+      setTicketMessage("");
+      setTicketInternalOnly(false);
+      void loadSection();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Support reply could not be recorded.");
+    } finally {
+      setTicketReplyBusy(false);
+    }
+  }
+
+  async function openPartnerDocument(row: Row) {
+    const partnerId = String(row.partner_id ?? "");
+    const documentId = String(row.id ?? "");
+    if (!partnerId || !documentId) return;
+    const popup = window.open("about:blank", "_blank");
+    if (!popup) {
+      setError("Allow pop-ups for Nettio to open a private document.");
+      return;
+    }
+    popup.opener = null;
+    popup.document.title = "Opening secure Nettio document…";
+    popup.document.body.textContent = "Preparing a short-lived secure document link…";
+    try {
+      const response = await apiRequest<{data:{url:string}}>(
+        "/api/v1/admin/partners/" + encodeURIComponent(partnerId) +
+        "/documents/" + encodeURIComponent(documentId) + "/download"
+      );
+      popup.location.href = response.data.url;
+    } catch (cause) {
+      popup.close();
+      setError(cause instanceof Error ? cause.message : "The private document could not be opened.");
+    }
+  }
+
+  async function reviewPartnerDocument(row: Row, review_status: "approved" | "rejected") {
+    const partnerId = String(row.partner_id ?? "");
+    const documentId = String(row.id ?? "");
+    if (!partnerId || !documentId) return;
+    const reviewer_note = review_status === "rejected"
+      ? (window.prompt("Reason for rejecting this document:") ?? "").trim()
+      : "";
+    if (review_status === "rejected" && reviewer_note.length < 4) return;
+    if (!window.confirm((review_status === "approved" ? "Approve" : "Reject") + " this partner document?")) return;
+    await runRowMutation(
+      "/api/v1/admin/partners/" + encodeURIComponent(partnerId) +
+      "/documents/" + encodeURIComponent(documentId),
+      "PATCH",
+      { review_status, reviewer_note },
+      review_status === "approved" ? "Partner document approved." : "Partner document rejected with a review note."
+    );
+  }
+
   function selectSection(key: string) {
     setSection(key); setSearch(""); setError(""); setNotice(""); setInviteUrl("");
-    setInviteOpen(false); setMobileMenu(false);
+    setInviteOpen(false); setTicketReply(null); setMobileMenu(false);
   }
 
   const navLabel = (key: string) => navGroups.flatMap((g) => g.items).find((i) => i.key === key)?.label ?? "Overview";
@@ -668,6 +840,23 @@ export default function OperationsConsole() {
                 </form>
               )}
 
+              {section === "tickets" && ticketReply && staff?.permissions.includes("support.manage") && (
+                <form className="admin-edit-form" onSubmit={submitTicketReply}>
+                  <div className="admin-edit-heading">
+                    <strong>Reply to {ticketReply.reference}</strong>
+                    <span>Customer-visible messages are sent to the support thread; internal notes remain staff-only.</span>
+                  </div>
+                  <div className="admin-form-grid">
+                    <label>Message<textarea required maxLength={5000} rows={3} value={ticketMessage} onChange={(e) => setTicketMessage(e.target.value)} placeholder="Write a clear update or support response." /></label>
+                    <label className="form-check"><input type="checkbox" checked={ticketInternalOnly} onChange={(e) => setTicketInternalOnly(e.target.checked)} /> Internal note (not visible to customer)</label>
+                    <div className="admin-form-actions">
+                      <button className="button-primary compact" disabled={ticketReplyBusy || !ticketMessage.trim()}>{ticketReplyBusy ? "Saving…" : ticketInternalOnly ? "Save internal note" : "Send customer reply"}</button>
+                      <button type="button" className="button-quiet compact" onClick={() => setTicketReply(null)}>Cancel</button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
               {section === "areas" && areaFormOpen && staff?.permissions.includes("areas.manage") && (
                 <form className="admin-edit-form" onSubmit={submitArea}>
                   <div className="admin-edit-heading"><strong>New service area</strong><span>Activation is optional. A paid service area also needs published service prices.</span></div>
@@ -723,8 +912,20 @@ export default function OperationsConsole() {
                 loading={loading}
                 permissions={staff?.permissions ?? []}
                 onApprovePartner={partnerApproval}
+                onTogglePartnerJobs={togglePartnerJobs}
                 onToggleService={toggleService}
                 onAdvanceDispatch={advanceDispatch}
+                onRefundDecision={decideRefund}
+                onModerateReview={moderateReview}
+                onEnvironmentAction={updateEnvironmentReport}
+                onTicketStatus={updateTicket}
+                onWastePlanStatus={updateWastePlan}
+                onApprovePayout={approvePayout}
+                onCredentialStatus={updateAgentCredential}
+                onToggleProduct={toggleProduct}
+                onReplyTicket={replyToTicket}
+                onOpenPartnerDocument={openPartnerDocument}
+                onReviewPartnerDocument={reviewPartnerDocument}
               />
 
               <div className="table-footer">
@@ -808,16 +1009,56 @@ function AttentionRow({ label, value, onClick }: { label: string; value?: number
 }
 
 function DataTable({
-  section, rows, loading, permissions, compact = false, onApprovePartner, onToggleService, onAdvanceDispatch
+  section, rows, loading, permissions, compact = false, onApprovePartner, onTogglePartnerJobs, onToggleService, onAdvanceDispatch,
+  onRefundDecision, onModerateReview, onEnvironmentAction, onTicketStatus, onWastePlanStatus,
+  onApprovePayout, onCredentialStatus, onToggleProduct, onReplyTicket, onOpenPartnerDocument, onReviewPartnerDocument
 }: {
   section: string; rows: Row[]; loading: boolean; permissions: string[]; compact?: boolean;
-  onApprovePartner?: (row: Row) => void; onToggleService?: (row: Row) => void; onAdvanceDispatch?: (row: Row) => void;
+  onApprovePartner?: (row: Row) => void;
+  onTogglePartnerJobs?: (row: Row) => void;
+  onToggleService?: (row: Row) => void;
+  onAdvanceDispatch?: (row: Row) => void;
+  onRefundDecision?: (row: Row, status: "approved" | "rejected") => void;
+  onModerateReview?: (row: Row, status: "published" | "hidden") => void;
+  onEnvironmentAction?: (row: Row, status: "under_review" | "referred" | "resolved" | "rejected") => void;
+  onTicketStatus?: (row: Row, status: "in_progress" | "waiting_customer" | "resolved" | "closed") => void;
+  onWastePlanStatus?: (row: Row, status: "active" | "paused" | "cancelled") => void;
+  onApprovePayout?: (row: Row) => void;
+  onCredentialStatus?: (row: Row, status: "returned" | "revoked" | "lost") => void;
+  onToggleProduct?: (row: Row) => void;
+  onReplyTicket?: (row: Row) => void;
+  onOpenPartnerDocument?: (row: Row) => void;
+  onReviewPartnerDocument?: (row: Row, status: "approved" | "rejected") => void;
 }) {
   const configured = columns[section] ?? [];
   const visibleColumns = compact ? configured.slice(0, 6) : configured;
   const canApprove = permissions.includes("partners.verify");
+  const canManagePartners = permissions.includes("partners.manage");
   const canEditServices = permissions.includes("services.manage");
   const canManageDispatch = permissions.includes("dispatch.manage");
+  const canRefund = permissions.includes("refunds.manage");
+  const canModerate = permissions.includes("reviews.manage");
+  const canEnvironment = permissions.includes("environment.manage");
+  const canSupport = permissions.includes("support.manage");
+  const canWaste = permissions.includes("waste.manage");
+  const canPayout = permissions.includes("payouts.manage");
+  const canAgentCredential = permissions.includes("agents.manage");
+  const canProducts = permissions.includes("products.manage");
+  const canReviewPartnerDocuments = permissions.includes("partners.verify");
+  const hasActions = !compact && (
+    (section === "partners" && (canApprove || canManagePartners)) ||
+    (section === "services" && canEditServices) ||
+    (section === "dispatch" && canManageDispatch) ||
+    (section === "refunds" && canRefund) ||
+    (section === "reviews" && canModerate) ||
+    (section === "environment" && canEnvironment) ||
+    (section === "tickets" && canSupport) ||
+    (section === "waste" && canWaste) ||
+    (section === "payouts" && canPayout) ||
+    (section === "agent_credentials" && canAgentCredential) ||
+    (section === "products" && canProducts) ||
+    (section === "partner_documents" && canReviewPartnerDocuments)
+  );
 
   if (loading) return <div className="table-state">Loading operational records…</div>;
   if (!rows.length) return <div className="table-empty"><strong>No records yet</strong><span>When Nettio has records in this section, they will appear here.</span></div>;
@@ -825,14 +1066,23 @@ function DataTable({
   return (
     <div className="table-scroll">
       <table className={compact ? "ops-table compact" : "ops-table"}>
-        <thead><tr>{visibleColumns.map((column) => <th key={column.key}>{column.label}</th>)}{!compact && ((section==="partners"&&canApprove)||(section==="services"&&canEditServices)||(section==="dispatch"&&canManageDispatch)) ? <th className="actions-col">Action</th> : null}</tr></thead>
+        <thead><tr>{visibleColumns.map((column) => <th key={column.key}>{column.label}</th>)}{hasActions ? <th className="actions-col">Action</th> : null}</tr></thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={String(row.id ?? row.booking_reference ?? row.intake_code ?? index)}>
               {visibleColumns.map((column) => <td key={column.key}><CellValue row={row} column={column} /></td>)}
-              {!compact && section==="partners" && canApprove ? <td className="actions-cell">{row.verification_status==="pending_review" ? <button className="row-action" onClick={() => onApprovePartner?.(row)}>Verify partner</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section==="partners" && (canApprove || canManagePartners) ? <td className="actions-cell">{row.verification_status==="pending_review" && canApprove ? <button className="row-action" onClick={() => onApprovePartner?.(row)}>Verify partner</button> : row.verification_status==="verified" && canManagePartners ? <button className="row-action" onClick={() => onTogglePartnerJobs?.(row)}>{row.accepting_jobs===true ? "Pause jobs" : "Enable jobs"}</button> : <span className="table-muted">—</span>}</td> : null}
               {!compact && section==="services" && canEditServices ? <td className="actions-cell"><button className="row-action" onClick={() => onToggleService?.(row)}>{row.is_active===true ? "Hide service" : "Publish service"}</button></td> : null}
               {!compact && section==="dispatch" && canManageDispatch ? <td className="actions-cell">{["received","finding_provider","unfilled"].includes(String(row.status)) ? <button className="row-action" onClick={() => onAdvanceDispatch?.(row)}>Offer next</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "refunds" && canRefund ? <td className="actions-cell">{row.status === "requested" ? <><button className="row-action" onClick={() => onRefundDecision?.(row, "approved")}>Approve request</button><button className="row-action subtle" onClick={() => onRefundDecision?.(row, "rejected")}>Reject</button></> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "reviews" && canModerate ? <td className="actions-cell">{row.moderation_status === "pending" ? <><button className="row-action" onClick={() => onModerateReview?.(row, "published")}>Publish</button><button className="row-action subtle" onClick={() => onModerateReview?.(row, "hidden")}>Hide</button></> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "environment" && canEnvironment ? <td className="actions-cell">{["submitted","under_review","referred"].includes(String(row.status)) ? <><button className="row-action" onClick={() => onEnvironmentAction?.(row, "under_review")}>Review</button><button className="row-action subtle" onClick={() => onEnvironmentAction?.(row, "referred")}>Refer</button><button className="row-action subtle" onClick={() => onEnvironmentAction?.(row, "resolved")}>Resolve</button></> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "tickets" && canSupport ? <td className="actions-cell"><button className="row-action" onClick={() => onReplyTicket?.(row)}>Reply / note</button>{row.status === "open" ? <button className="row-action subtle" onClick={() => onTicketStatus?.(row, "in_progress")}>Take ticket</button> : row.status === "in_progress" ? <><button className="row-action subtle" onClick={() => onTicketStatus?.(row, "waiting_customer")}>Await customer</button><button className="row-action subtle" onClick={() => onTicketStatus?.(row, "resolved")}>Resolve</button></> : row.status === "waiting_customer" ? <button className="row-action subtle" onClick={() => onTicketStatus?.(row, "in_progress")}>Resume</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "waste" && canWaste ? <td className="actions-cell">{row.status === "pending" ? <button className="row-action" onClick={() => onWastePlanStatus?.(row, "active")}>Activate</button> : row.status === "active" ? <><button className="row-action" onClick={() => onWastePlanStatus?.(row, "paused")}>Pause</button><button className="row-action subtle" onClick={() => onWastePlanStatus?.(row, "cancelled")}>Cancel</button></> : row.status === "paused" ? <button className="row-action" onClick={() => onWastePlanStatus?.(row, "active")}>Resume</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "payouts" && canPayout ? <td className="actions-cell">{row.status === "draft" ? <button className="row-action" onClick={() => onApprovePayout?.(row)}>Approve draft</button> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "agent_credentials" && canAgentCredential ? <td className="actions-cell">{["issued","active"].includes(String(row.status)) ? <><button className="row-action" onClick={() => onCredentialStatus?.(row, "returned")}>Returned</button><button className="row-action subtle" onClick={() => onCredentialStatus?.(row, "revoked")}>Revoke</button><button className="row-action subtle" onClick={() => onCredentialStatus?.(row, "lost")}>Lost</button></> : <span className="table-muted">—</span>}</td> : null}
+              {!compact && section === "products" && canProducts ? <td className="actions-cell"><button className="row-action" onClick={() => onToggleProduct?.(row)}>{row.is_published === true ? "Hide product" : "Publish product"}</button></td> : null}
+              {!compact && section === "partner_documents" && canReviewPartnerDocuments ? <td className="actions-cell"><button className="row-action" onClick={() => onOpenPartnerDocument?.(row)}>Open document</button>{row.review_status === "pending_review" ? <><button className="row-action subtle" onClick={() => onReviewPartnerDocument?.(row, "approved")}>Approve</button><button className="row-action subtle" onClick={() => onReviewPartnerDocument?.(row, "rejected")}>Reject</button></> : <span className="table-muted">Reviewed</span>}</td> : null}
             </tr>
           ))}
         </tbody>
