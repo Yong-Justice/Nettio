@@ -179,6 +179,7 @@ private fun Main() {
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<ServiceCategory?>(null) }
+    var bookingCategory by remember { mutableStateOf<ServiceCategory?>(null) }
     var serviceArea by rememberSaveable { mutableStateOf("Select your area") }
     var showAreaPicker by remember { mutableStateOf(false) }
 
@@ -307,7 +308,7 @@ private fun Main() {
                         signedIn = true
                         showLogin = false
                         loginPassword = ""
-                        selectedTab = 2
+                        if (bookingCategory == null) selectedTab = 2
                     } catch (error: Exception) {
                         loginError = error.message ?: "Sign-in failed. Check your details and try again."
                     } finally {
@@ -319,7 +320,25 @@ private fun Main() {
     }
 
     selectedCategory?.let { category ->
-        ServiceDetailsSheet(category = category, onDismiss = { selectedCategory = null })
+        ServiceDetailsSheet(
+            category = category,
+            onDismiss = { selectedCategory = null },
+            onBook = {
+                selectedCategory = null
+                bookingCategory = it
+                if (!signedIn) showLogin = true
+            }
+        )
+    }
+    bookingCategory?.takeIf { signedIn }?.let { category ->
+        NettioBookServiceDialog(
+            categoryName = category.name,
+            onDismiss = { bookingCategory = null },
+            onBookingCreated = {
+                bookingCategory = null
+                selectedTab = 2
+            }
+        )
     }
     if (showAreaPicker) {
         AreaPickerDialog(
@@ -832,7 +851,7 @@ private fun ProfileOption(title: String, subtitle: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit) {
+private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit, onBook: (ServiceCategory) -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = White,
@@ -863,7 +882,7 @@ private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit
             Spacer(Modifier.height(12.dp))
             Surface(color = Canvas, shape = RoundedCornerShape(14.dp)) {
                 Text(
-                    "Service preview: provider availability, prices and online booking will appear when those features are connected.",
+                    "Availability and prices are checked live. Booking is available only where Nettio has published an active price.",
                     Modifier.fillMaxWidth().padding(13.dp),
                     color = Muted,
                     fontSize = 11.sp,
@@ -871,9 +890,10 @@ private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit
                 )
             }
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
-                Text("Close preview")
+            Button(onClick = { onBook(category) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
+                Text("Check availability & book")
             }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         }
     }
 }
