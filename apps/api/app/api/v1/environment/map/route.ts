@@ -4,11 +4,13 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
 // The public Green Map only exposes reviewed reports with approximate coordinates.
-// Reporter identity and exact home-level coordinates are never returned.
+// Reporter identity, free-text descriptions and exact street addresses are not returned.
 export async function GET(request:Request){
   const result=await getServerPool().query(
-    `select r.id,r.report_type,r.title,r.description,r.status,
-            r.address_text,
+    `select r.id,r.report_type,r.title,
+            ''::text as description,
+            r.status,
+            NULL::text as address_text,
             round(r.latitude,3) as latitude,
             round(r.longitude,3) as longitude,
             coalesce(a.city,'') as city,
