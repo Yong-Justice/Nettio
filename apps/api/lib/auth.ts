@@ -51,7 +51,7 @@ export const auth = betterAuth({
     defaultCookieAttributes: {
       httpOnly: true,
       secure: true,
-      sameSite: "none",
+      sameSite: "lax",
       path: "/"
     }
   },
