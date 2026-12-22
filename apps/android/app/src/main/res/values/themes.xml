@@ -1,0 +1,1 @@
+<resources><style name="App" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/forest</item></style><color name="forest">#105D3D</color></resources>
