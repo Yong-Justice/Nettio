@@ -32,6 +32,14 @@ data class NettioBooking(
     val neighborhood: String,
     val scheduledFor: String?
 )
+data class NettioNotification(
+    val id: String,
+    val title: String,
+    val body: String,
+    val eventType: String,
+    val createdAt: String,
+    val isRead: Boolean
+)
 
 private object NettioSessionVault {
     private const val PREFS = "nettio_secure_session"
@@ -243,6 +251,34 @@ object NettioApi {
                 )
             }
         }
+    }
+
+    suspend fun notifications(context: Context): List<NettioNotification> {
+        val response = request(context, "/api/v1/customer/notifications")
+        val array = response.optJSONArray("data") ?: JSONArray()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                add(
+                    NettioNotification(
+                        id = item.optString("id"),
+                        title = item.optString("title_en").ifBlank { "Nettio update" },
+                        body = item.optString("body_en"),
+                        eventType = item.optString("event_type"),
+                        createdAt = item.optString("created_at"),
+                        isRead = item.optString("delivery_status") == "read" || item.optString("read_at").isNotBlank()
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun markNotificationRead(context: Context, id: String) {
+        request(context, "/api/v1/customer/notifications", method = "PATCH", body = JSONObject().put("id", id))
+    }
+
+    suspend fun markAllNotificationsRead(context: Context) {
+        request(context, "/api/v1/customer/notifications", method = "PATCH", body = JSONObject().put("mark_all", true))
     }
 
     suspend fun services(context: Context): List<NettioService> {
