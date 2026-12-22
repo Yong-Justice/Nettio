@@ -67,7 +67,7 @@ fun NettioBookServiceDialog(
     var address by rememberSaveable { mutableStateOf("") }
     var notes by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
-    var provider by rememberSaveable { mutableStateOf("notchpay") }
+    val provider = "notchpay"
     var paymentReference by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -193,12 +193,13 @@ fun NettioBookServiceDialog(
                     )
                     Text("Payment provider", color = BookInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = provider == "notchpay", onClick = { provider = "notchpay" })
+                        RadioButton(selected = true, onClick = { provider = "notchpay" })
                         Text("NotchPay", color = BookInk, fontSize = 12.sp)
-                        Spacer(Modifier.width(10.dp))
-                        RadioButton(selected = provider == "saspay", onClick = { provider = "saspay" })
-                        Text("SasPay", color = BookInk, fontSize = 12.sp)
                     }
+                    Text(
+                        "SasPay will appear here once Nettio's Cameroon merchant API and webhook contract are verified.",
+                        color = BookMuted, fontSize = 10.sp, lineHeight = 14.sp
+                    )
                     paymentReference?.let { Text("Booking created. Payment reference: " + it, color = BookEmerald, fontSize = 11.sp) }
                 }
             }
