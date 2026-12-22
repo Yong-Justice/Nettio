@@ -26,6 +26,8 @@ function client(): S3Client {
     region,
     endpoint: url.toString(),
     forcePathStyle: true,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     credentials: { accessKeyId, secretAccessKey }
   });
 }
@@ -54,7 +56,12 @@ export async function createPrivateDownloadUrl(key: string, expiresIn = 120): Pr
   const command = new HeadObjectCommand({ Bucket: BUCKET, Key: key });
   // Validate object exists before issuing a short-lived download URL.
   await client().send(command);
-  const getCommand = new GetObjectCommand({ Bucket: BUCKET, Key: key });
+  const getCommand = new GetObjectCommand({
+    Bucket: BUCKET,
+    Key: key,
+    ResponseContentDisposition: 'attachment; filename="nettio-document"',
+    ResponseCacheControl: "private, no-store"
+  });
   return getSignedUrl(client(), getCommand, { expiresIn });
 }
 
