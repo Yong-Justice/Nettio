@@ -586,6 +586,7 @@ private fun ProfileOption(title: String, subtitle: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServiceDetailsSheet(category: ServiceCategory, onDismiss: () -> Unit) {
     ModalBottomSheet(
