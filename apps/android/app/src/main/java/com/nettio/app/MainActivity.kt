@@ -961,7 +961,12 @@ private fun HomeScreen(
             )
         }
         val orderedCategories = categories.sortedBy { category ->
-            val index = preferredServices.indexOf(category.name)
+            val preferenceName = when (category.name) {
+                "Products & supplies" -> "Cleaning supplies"
+                "Business contracts" -> "Business services"
+                else -> category.name
+            }
+            val index = preferredServices.indexOf(preferenceName)
             if (index < 0) Int.MAX_VALUE else index
         }
         items((orderedCategories.size + 1) / 2) { rowIndex ->
