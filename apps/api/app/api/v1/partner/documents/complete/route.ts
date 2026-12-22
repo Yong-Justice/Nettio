@@ -1,6 +1,6 @@
 import { requirePartner } from "@/lib/partner-security";
 import { verifyPartnerDocumentUploadToken } from "@/lib/document-upload-token";
-import { deletePrivateObject, inspectPrivateObject } from "@/lib/private-storage";
+import { deletePrivateObject, inspectPrivateObject, readPrivateObjectPrefix } from "@/lib/private-storage";
 import { corsPreflight, getServerPool, jsonError, withCors } from "@/lib/server-db";
 
 export const runtime = "nodejs";
@@ -21,7 +21,17 @@ export async function POST(request: Request) {
 
   try {
     const object = await inspectPrivateObject(token.storageKey);
-    if (Number(object.ContentLength) !== token.size || object.ContentType !== token.mimeType) {
+    const prefix = await readPrivateObjectPrefix(token.storageKey, 16);
+    const isPdf = token.mimeType === "application/pdf" && prefix.subarray(0, 5).toString("ascii") === "%PDF-";
+    const isJpeg = token.mimeType === "image/jpeg" && prefix.length >= 3 &&
+      prefix[0] === 0xff && prefix[1] === 0xd8 && prefix[2] === 0xff;
+    const isPng = token.mimeType === "image/png" &&
+      prefix.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+    const isWebp = token.mimeType === "image/webp" &&
+      prefix.subarray(0, 4).toString("ascii") === "RIFF" &&
+      prefix.subarray(8, 12).toString("ascii") === "WEBP";
+    const signatureMatches = isPdf || isJpeg || isPng || isWebp;
+    if (Number(object.ContentLength) !== token.size || object.ContentType !== token.mimeType || !signatureMatches) {
       await deletePrivateObject(token.storageKey).catch(() => undefined);
       return withCors(request, jsonError("The uploaded file does not match the declared size or file type.", 400, "UPLOADED_FILE_MISMATCH"));
     }
