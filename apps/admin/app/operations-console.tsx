@@ -20,6 +20,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { key: "overview", label: "Overview", permission: "dashboard.view" },
     { key: "bookings", label: "Bookings", permission: "bookings.view", section: "bookings" },
     { key: "dispatch", label: "Dispatch board", permission: "dispatch.view", section: "dispatch" },
+    { key: "dispatch_policies", label: "Dispatch rules", permission: "dispatch.view", section: "dispatch_policies" },
     { key: "customers", label: "Customers & support", permission: "customers.view", section: "customers" }
   ]},
   { label: "Partner network", items: [
@@ -48,6 +49,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
 const sectionTitles: Record<string, { title: string; description: string }> = {
   bookings: { title: "Bookings", description: "Requests received from customers, with honest fulfilment and payment status." },
   dispatch: { title: "Dispatch board", description: "Provider offers, acceptance windows, escalation and live assignments." },
+  dispatch_policies: { title: "Dispatch rules", description: "Configure one-at-a-time provider offers, timeouts, radius widening and escalation. Automatic matching remains off until pilot checks pass." },
   customers: { title: "Customers & support", description: "Customer accounts, recent activity and support follow-up." },
   partners: { title: "Partners", description: "Independent service businesses and providers in the Nettio network." },
   agents: { title: "Field agents", description: "Verified pickup, delivery and field operations personnel." },
@@ -76,6 +78,12 @@ const columns: Record<string, { key: string; label: string; type?: "date" | "mon
     { key: "city", label: "City" }, { key: "neighborhood", label: "Area" },
     { key: "active_offers", label: "Active offers" }, { key: "matching_radius_km", label: "Radius (km)" },
     { key: "status", label: "Dispatch status", type: "status" }, { key: "created_at", label: "Created", type: "date" }
+  ],
+  dispatch_policies: [
+    { key: "service_name", label: "Service" }, { key: "city", label: "City" },
+    { key: "neighborhood", label: "Area" }, { key: "first_offer_radius_km", label: "First radius (km)" },
+    { key: "max_radius_km", label: "Maximum radius (km)" }, { key: "offer_timeout_seconds", label: "Timeout (sec)" },
+    { key: "max_offer_rounds", label: "Offer rounds" }, { key: "auto_dispatch_enabled", label: "Automatic", type: "status" }
   ],
   customers: [
     { key: "full_name", label: "Customer" }, { key: "phone", label: "Phone", type: "phone" },
@@ -313,6 +321,23 @@ export default function OperationsConsole() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Partner update failed."); }
   }
 
+  async function advanceDispatch(row: Row) {
+    const id = String(row.id ?? "");
+    if (!id) return;
+    try {
+      const result = await apiRequest<{data: {state: string; offerSequence?: number; matchingRadiusKm?: number}}>("/api/v1/admin/dispatch/advance", {
+        method: "POST",
+        body: JSON.stringify({ dispatch_request_id: id })
+      });
+      setNotice(result.data.state === "active_offer"
+        ? `Provider offer #${result.data.offerSequence} sent within ${result.data.matchingRadiusKm} km.`
+        : result.data.state === "waiting" ? "A provider offer is already awaiting a response."
+        : result.data.state === "unfilled" ? "No suitable provider is available within the configured radius."
+        : "Dispatch is not ready for another provider offer.");
+      void loadSection();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Dispatch could not be advanced."); }
+  }
+
   async function toggleService(row: Row) {
     const id = String(row.id ?? "");
     if (!id) return;
@@ -445,6 +470,7 @@ export default function OperationsConsole() {
                 permissions={staff?.permissions ?? []}
                 onApprovePartner={partnerApproval}
                 onToggleService={toggleService}
+                onAdvanceDispatch={advanceDispatch}
               />
 
               <div className="table-footer">
@@ -466,7 +492,7 @@ export default function OperationsConsole() {
 
 function navGlyph(key: string): string {
   const glyphs: Record<string,string> = {
-    overview:"⌂",bookings:"▤",dispatch:"↗",customers:"◎",partners:"◉",agents:"⇢",
+    overview:"⌂",bookings:"▤",dispatch:"↗",dispatch_policies:"⚙",customers:"◎",partners:"◉",agents:"⇢",
     services:"≡",areas:"⌖",pricing:"₣",waste:"♻",contracts:"▧",laundry:"▱",
     rentals:"⚒",products:"▣",payments:"↔",staff:"♙",audit:"≣"
   };
@@ -528,15 +554,16 @@ function AttentionRow({ label, value, onClick }: { label: string; value?: number
 }
 
 function DataTable({
-  section, rows, loading, permissions, compact = false, onApprovePartner, onToggleService
+  section, rows, loading, permissions, compact = false, onApprovePartner, onToggleService, onAdvanceDispatch
 }: {
   section: string; rows: Row[]; loading: boolean; permissions: string[]; compact?: boolean;
-  onApprovePartner?: (row: Row) => void; onToggleService?: (row: Row) => void;
+  onApprovePartner?: (row: Row) => void; onToggleService?: (row: Row) => void; onAdvanceDispatch?: (row: Row) => void;
 }) {
   const configured = columns[section] ?? [];
   const visibleColumns = compact ? configured.slice(0, 6) : configured;
   const canApprove = permissions.includes("partners.verify");
   const canEditServices = permissions.includes("services.manage");
+  const canManageDispatch = permissions.includes("dispatch.manage");
 
   if (loading) return <div className="table-state">Loading operational records…</div>;
   if (!rows.length) return <div className="table-empty"><strong>No records yet</strong><span>When Nettio has records in this section, they will appear here.</span></div>;
@@ -544,13 +571,14 @@ function DataTable({
   return (
     <div className="table-scroll">
       <table className={compact ? "ops-table compact" : "ops-table"}>
-        <thead><tr>{visibleColumns.map((column) => <th key={column.key}>{column.label}</th>)}{!compact && ((section==="partners"&&canApprove)||(section==="services"&&canEditServices)) ? <th className="actions-col">Action</th> : null}</tr></thead>
+        <thead><tr>{visibleColumns.map((column) => <th key={column.key}>{column.label}</th>)}{!compact && ((section==="partners"&&canApprove)||(section==="services"&&canEditServices)||(section==="dispatch"&&canManageDispatch)) ? <th className="actions-col">Action</th> : null}</tr></thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={String(row.id ?? row.booking_reference ?? row.intake_code ?? index)}>
               {visibleColumns.map((column) => <td key={column.key}><CellValue row={row} column={column} /></td>)}
               {!compact && section==="partners" && canApprove ? <td className="actions-cell">{row.verification_status==="pending_review" ? <button className="row-action" onClick={() => onApprovePartner?.(row)}>Verify partner</button> : <span className="table-muted">—</span>}</td> : null}
               {!compact && section==="services" && canEditServices ? <td className="actions-cell"><button className="row-action" onClick={() => onToggleService?.(row)}>{row.is_active===true ? "Hide service" : "Publish service"}</button></td> : null}
+              {!compact && section==="dispatch" && canManageDispatch ? <td className="actions-cell">{["received","finding_provider","unfilled"].includes(String(row.status)) ? <button className="row-action" onClick={() => onAdvanceDispatch?.(row)}>Offer next</button> : <span className="table-muted">—</span>}</td> : null}
             </tr>
           ))}
         </tbody>
