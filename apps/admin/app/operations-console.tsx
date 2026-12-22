@@ -21,26 +21,37 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { key: "bookings", label: "Bookings", permission: "bookings.view", section: "bookings" },
     { key: "dispatch", label: "Dispatch board", permission: "dispatch.view", section: "dispatch" },
     { key: "dispatch_policies", label: "Dispatch rules", permission: "dispatch.view", section: "dispatch_policies" },
-    { key: "customers", label: "Customers & support", permission: "customers.view", section: "customers" }
+    { key: "customers", label: "Customers", permission: "customers.view", section: "customers" },
+    { key: "tickets", label: "Support tickets", permission: "support.manage", section: "tickets" },
+    { key: "complaints", label: "Complaints", permission: "support.manage", section: "complaints" }
   ]},
   { label: "Partner network", items: [
     { key: "partners", label: "Partners", permission: "partners.view", section: "partners" },
-    { key: "agents", label: "Field agents", permission: "agents.view", section: "agents" }
+    { key: "partner_documents", label: "Partner documents", permission: "partners.verify", section: "partner_documents" },
+    { key: "agents", label: "Field agents", permission: "agents.view", section: "agents" },
+    { key: "agent_credentials", label: "Agent IDs & uniforms", permission: "agents.manage", section: "agent_credentials" }
   ]},
   { label: "Services", items: [
     { key: "services", label: "Service catalogue", permission: "services.view", section: "services" },
     { key: "areas", label: "Service areas", permission: "areas.view", section: "areas" },
     { key: "pricing", label: "Pricing rules", permission: "pricing.view", section: "pricing" },
-    { key: "waste", label: "Waste collection", permission: "waste.view", section: "waste" },
+    { key: "waste", label: "Waste plans", permission: "waste.view", section: "waste" },
+    { key: "waste_pickups", label: "Waste pickups", permission: "waste.manage", section: "waste_pickups" },
     { key: "contracts", label: "Cleaning & contracts", permission: "contracts.view", section: "contracts" },
     { key: "laundry", label: "Laundry operations", permission: "laundry.view", section: "laundry" },
     { key: "rentals", label: "Equipment rental", permission: "rentals.view", section: "rentals" }
   ]},
   { label: "Commerce & finance", items: [
-    { key: "products", label: "Products & suppliers", permission: "products.view", section: "products" },
-    { key: "payments", label: "Payments & payouts", permission: "payments.view", section: "payments" }
+    { key: "products", label: "Product catalogue", permission: "products.view", section: "products" },
+    { key: "product_orders", label: "Customer product orders", permission: "products.manage", section: "product_orders" },
+    { key: "procurement", label: "Supplier procurement", permission: "products.manage", section: "procurement" },
+    { key: "payments", label: "Payments", permission: "payments.view", section: "payments" },
+    { key: "refunds", label: "Refund requests", permission: "refunds.manage", section: "refunds" },
+    { key: "payouts", label: "Partner settlements", permission: "payouts.manage", section: "payouts" }
   ]},
   { label: "Control", items: [
+    { key: "reviews", label: "Reviews", permission: "reviews.manage", section: "reviews" },
+    { key: "environment", label: "Environmental reports", permission: "environment.view", section: "environment" },
     { key: "staff", label: "Staff & access", permission: "staff.view", section: "staff" },
     { key: "audit", label: "Audit trail", permission: "audit.view", section: "audit" }
   ]}
@@ -63,6 +74,17 @@ const sectionTitles: Record<string, { title: string; description: string }> = {
   products: { title: "Products & suppliers", description: "Supplier stock checks, Nettio retail prices and procurement records." },
   payments: { title: "Payments & payouts", description: "Payment status and provider reconciliation. Sensitive actions are restricted." },
   staff: { title: "Staff & access", description: "Staff accounts, roles, invitations and two-factor security." },
+  payouts: { title: "Partner settlements", description: "Draft partner balances from completed accepted jobs and commission rules. Payment confirmation remains external." },
+  refunds: { title: "Refund requests", description: "Review refund requests against successful payments and available refundable balances." },
+  tickets: { title: "Support tickets", description: "Assign and resolve customer support cases with an auditable conversation history." },
+  complaints: { title: "Complaints", description: "Investigate service quality, lateness, property damage and safety complaints." },
+  reviews: { title: "Reviews", description: "Moderate customer feedback after verified completed orders." },
+  environment: { title: "Environmental reports", description: "Review, refer and track community environmental reports without promising direct cleanup." },
+  procurement: { title: "Supplier procurement", description: "Create purchase orders after a supplier's availability and procurement cost are confirmed." },
+  product_orders: { title: "Customer product orders", description: "Track supplier-sourced products, delivery and customer payment status." },
+  partner_documents: { title: "Partner documents", description: "Review identity, business, insurance, authorisation and disposal evidence." },
+  agent_credentials: { title: "Agent IDs & uniforms", description: "Issue, track and revoke official Nettio identity cards, badges and uniforms." },
+  waste_pickups: { title: "Waste pickups", description: "Track scheduled, collected and legally disposed waste pickups." },
   audit: { title: "Audit trail", description: "A traceable record of privileged actions and access decisions." }
 };
 
@@ -151,6 +173,70 @@ const columns: Record<string, { key: string; label: string; type?: "date" | "mon
     { key: "role", label: "Role" }, { key: "status", label: "Access", type: "status" },
     { key: "must_enroll_2fa", label: "2FA setup required", type: "status" },
     { key: "last_login_at", label: "Last sign-in", type: "date" }
+  ],
+  payouts: [
+    { key: "partner_name", label: "Partner" }, { key: "payout_reference", label: "Settlement ref" },
+    { key: "period_start", label: "Period from" }, { key: "period_end", label: "Period to" },
+    { key: "gross_jobs_xaf", label: "Gross jobs", type: "money" }, { key: "commission_xaf", label: "Commission", type: "money" },
+    { key: "net_payout_xaf", label: "Partner amount", type: "money" }, { key: "status", label: "Status", type: "status" }
+  ],
+  refunds: [
+    { key: "refund_reference", label: "Refund ref" }, { key: "payment_reference", label: "Payment ref" },
+    { key: "provider", label: "Provider" }, { key: "amount_xaf", label: "Amount", type: "money" },
+    { key: "reason", label: "Reason" }, { key: "status", label: "Status", type: "status" },
+    { key: "created_at", label: "Requested", type: "date" }
+  ],
+  tickets: [
+    { key: "ticket_reference", label: "Ticket" }, { key: "customer_name", label: "Customer" },
+    { key: "phone", label: "Phone", type: "phone" }, { key: "category", label: "Category" },
+    { key: "subject", label: "Subject" }, { key: "priority", label: "Priority", type: "status" },
+    { key: "status", label: "Status", type: "status" }, { key: "created_at", label: "Created", type: "date" }
+  ],
+  complaints: [
+    { key: "booking_reference", label: "Booking" }, { key: "partner_name", label: "Partner" },
+    { key: "category", label: "Category" }, { key: "description", label: "Description" },
+    { key: "status", label: "Status", type: "status" }, { key: "assigned_to", label: "Assigned to" },
+    { key: "created_at", label: "Reported", type: "date" }
+  ],
+  reviews: [
+    { key: "booking_reference", label: "Booking" }, { key: "service_name", label: "Service" },
+    { key: "partner_name", label: "Partner" }, { key: "rating", label: "Rating" },
+    { key: "review_text", label: "Comment" }, { key: "moderation_status", label: "Moderation", type: "status" },
+    { key: "created_at", label: "Submitted", type: "date" }
+  ],
+  environment: [
+    { key: "report_type", label: "Report type" }, { key: "title", label: "Title" },
+    { key: "address_text", label: "Location" }, { key: "city", label: "City" },
+    { key: "neighborhood", label: "Area" }, { key: "status", label: "Status", type: "status" },
+    { key: "referred_to", label: "Referred to" }, { key: "created_at", label: "Reported", type: "date" }
+  ],
+  procurement: [
+    { key: "purchase_reference", label: "Purchase ref" }, { key: "supplier_name", label: "Supplier" },
+    { key: "status", label: "Status", type: "status" }, { key: "subtotal_cost_xaf", label: "Subtotal", type: "money" },
+    { key: "delivery_cost_xaf", label: "Delivery", type: "money" }, { key: "total_cost_xaf", label: "Total cost", type: "money" },
+    { key: "expected_at", label: "Expected", type: "date" }, { key: "created_at", label: "Created", type: "date" }
+  ],
+  product_orders: [
+    { key: "order_reference", label: "Product order" }, { key: "customer_name", label: "Customer" },
+    { key: "phone", label: "Phone", type: "phone" }, { key: "status", label: "Status", type: "status" },
+    { key: "subtotal_xaf", label: "Subtotal", type: "money" }, { key: "delivery_fee_xaf", label: "Delivery", type: "money" },
+    { key: "total_xaf", label: "Total", type: "money" }, { key: "requested_at", label: "Requested", type: "date" }
+  ],
+  partner_documents: [
+    { key: "partner_name", label: "Partner" }, { key: "document_type", label: "Document" },
+    { key: "original_filename", label: "File" }, { key: "review_status", label: "Review", type: "status" },
+    { key: "expires_at", label: "Expires", type: "date" }, { key: "reviewed_at", label: "Reviewed", type: "date" }
+  ],
+  agent_credentials: [
+    { key: "agent_name", label: "Agent" }, { key: "credential_type", label: "Credential" },
+    { key: "serial_number", label: "Serial" }, { key: "status", label: "Status", type: "status" },
+    { key: "issued_at", label: "Issued", type: "date" }, { key: "expires_at", label: "Expires", type: "date" },
+    { key: "returned_at", label: "Returned", type: "date" }
+  ],
+  waste_pickups: [
+    { key: "operator_name", label: "Operator" }, { key: "status", label: "Status", type: "status" },
+    { key: "scheduled_at", label: "Scheduled", type: "date" }, { key: "collected_at", label: "Collected", type: "date" },
+    { key: "quantity_units", label: "Quantity" }, { key: "disposal_site", label: "Disposal site" }
   ],
   audit: [
     { key: "created_at", label: "Time", type: "date" }, { key: "actor_role", label: "Role" },
