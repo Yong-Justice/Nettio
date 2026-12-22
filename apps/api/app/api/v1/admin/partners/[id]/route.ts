@@ -19,7 +19,7 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
   if(!changingVerification&&!changingOperations)return withCors(request,jsonError("No partner changes were provided.",400,"EMPTY_UPDATE"));
   const requiredPermissions=[
     ...(changingVerification?["partners.verify"]:[]),
-    ...(changingOperations?["partners.manage"]:[]
+    ...(changingOperations?["partners.manage"]:[])
   ];
   const missing=requiredPermissions.filter(permission=>!context.staff.permissions.includes(permission));
   if(missing.length){
