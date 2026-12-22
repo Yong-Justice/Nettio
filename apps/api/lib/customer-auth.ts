@@ -492,3 +492,59 @@ export async function verifyEmailOtp(emailInput:string,purpose:string,code:strin
   } catch(error){await client.query("rollback").catch(()=>undefined);throw error;}
   finally{client.release();}
 }
+
+
+export async function resetCustomerPassword(emailInput:string,password:string,verificationToken:string) {
+  const email=emailInput.trim().toLowerCase();
+  if(!EMAIL_RE.test(email)||email.length>254||password.length<14||password.length>128)
+    throw new Error("Enter a valid email address and a new password of at least 14 characters.");
+  if(verificationToken.length<30||verificationToken.length>256)
+    throw new Error("Email verification is missing or has expired.");
+  const passwordHash=await hashCustomerPassword(password);
+  const client=await getServerPool().connect();
+  try {
+    await client.query("begin");
+    const proof=await client.query(
+      `select id,email from nettio_auth.customer_email_proofs
+        where proof_hash=$1 and purpose='password_reset' and consumed_at is null and expires_at>now()
+        for update`,
+      [sha256(verificationToken)]
+    );
+    if(proof.rowCount!==1||proof.rows[0].email!==email) {
+      await client.query("rollback");
+      throw new Error("Email verification is missing or has expired. Request a new code.");
+    }
+    const user=await client.query(
+      "select id from public.users where lower(email)=$1 and email_verified_at is not null limit 1 for update",
+      [email]
+    );
+    if(user.rowCount!==1) {
+      await client.query("rollback");
+      throw new Error("No verified Nettio account was found for that email address.");
+    }
+    await client.query(
+      `update public.credentials
+          set password_hash=$2,fails=0,locked_until=null,password_updated_at=now()
+        where user_id=$1`,
+      [user.rows[0].id,passwordHash]
+    );
+    await client.query(
+      "update nettio_auth.customer_email_proofs set consumed_at=now() where id=$1",
+      [proof.rows[0].id]
+    );
+    await client.query(
+      "update nettio_auth.customer_sessions set revoked_at=coalesce(revoked_at,now()) where user_id=$1 and revoked_at is null",
+      [user.rows[0].id]
+    );
+    await client.query(
+      `insert into nettio_auth.customer_auth_events(user_id,email,event_type,outcome,reason_code)
+       values($1,$2,'password_reset','success','email_verified')`,
+      [user.rows[0].id,email]
+    );
+    await client.query("commit");
+    return {email,passwordReset:true};
+  } catch(error) {
+    await client.query("rollback").catch(()=>undefined);
+    throw error;
+  } finally { client.release(); }
+}
