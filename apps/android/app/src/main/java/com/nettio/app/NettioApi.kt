@@ -423,12 +423,12 @@ object NettioApi {
         )
     }
 
-    suspend fun verifySignupOtp(context: Context, email: String, code: String): String {
+    suspend fun verifySignupOtp(context: Context, email: String, code: String, fullName: String): String {
         val response = request(
             context,
             "/api/v1/customer/auth/otp/verify",
             method = "POST",
-            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "signup").put("code", code.trim()),
+            body = JSONObject().put("email", email.trim().lowercase()).put("purpose", "signup").put("code", code.trim()).put("full_name", fullName.trim()),
             authenticated = false
         )
         return response.optJSONObject("data")?.optString("verificationToken")
