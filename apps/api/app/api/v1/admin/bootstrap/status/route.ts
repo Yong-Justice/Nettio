@@ -7,6 +7,16 @@ export async function GET(request:Request){
    (select count(*)::int from nettio_auth.staff_access_tokens where purpose='bootstrap' and status='active' and expires_at>now()) as tokens`);
   const row=result.rows[0];
   return withCors(request,Response.json({data:{setupRequired:row.admins===0&&row.tokens>0,setupCompleted:row.admins>0}}));
- }catch{return withCors(request,Response.json({error:{message:"Setup status is unavailable."}},{status:503}));}
+ }catch(error){
+  console.error("Nettio bootstrap status query failed", {
+   name:error instanceof Error?error.name:"UnknownError",
+   code:typeof error==="object"&&error!==null&&"code" in error?String((error as {code?:unknown}).code??""):"",
+   message:error instanceof Error?error.message:"Unknown database error"
+  });
+  return withCors(request,Response.json(
+   {error:{message:"The setup service could not verify the administrator database state.",code:"BOOTSTRAP_STATUS_UNAVAILABLE"}},
+   {status:503}
+  ));
+ }
 }
 export async function OPTIONS(request:Request){return corsPreflight(request);}
