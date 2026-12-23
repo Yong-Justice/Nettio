@@ -11,6 +11,7 @@ export default function SetupAdminPage() {
   const router = useRouter();
   const [status, setStatus] = useState<"checking" | "ready" | "not-issued" | "completed" | "unavailable">("checking");
   const [token, setToken] = useState("");
+  const [issuerSecret, setIssuerSecret] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -31,6 +32,41 @@ export default function SetupAdminPage() {
       .catch(() => active && setStatus("unavailable"));
     return () => { active = false; };
   }, []);
+
+  async function issueSetupToken() {
+    if (busy) return;
+    setError("");
+    if (issuerSecret.trim().length < 32) {
+      setError("Enter the platform bootstrap issuer key.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(`${API}/api/v1/admin/bootstrap/issue`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Nettio-Bootstrap-Issuer": issuerSecret.trim()
+        },
+        body: "{}",
+        cache: "no-store"
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message ?? "The setup token could not be issued.");
+      const issuedToken = body?.data?.token;
+      if (typeof issuedToken !== "string" || issuedToken.length < 32) {
+        throw new Error("The setup service returned an invalid token.");
+      }
+      setToken(issuedToken);
+      setIssuerSecret("");
+      setStatus("ready");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The setup token could not be issued.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,7 +106,13 @@ export default function SetupAdminPage() {
         <a className="auth-submit as-link" href="/login">Go to staff sign-in <span>→</span></a>
       </>}
       {status === "not-issued" && <>
-        <AuthMessage kind="info">Initial access has not been issued yet. A platform owner must create the one-time setup token first.</AuthMessage>
+        <AuthMessage kind="info">Initial access has not been issued. Enter the private platform issuer key to generate a single-use setup token. This key is never stored in the browser or database.</AuthMessage>
+        {error && <AuthMessage>{error}</AuthMessage>}
+        <form className="auth-form" onSubmit={(event) => { event.preventDefault(); void issueSetupToken(); }}>
+          <label className="field-label" htmlFor="bootstrap-issuer">Platform issuer key</label>
+          <input id="bootstrap-issuer" className="auth-input" type="password" autoComplete="off" required minLength={32} value={issuerSecret} onChange={(event) => setIssuerSecret(event.target.value)} />
+          <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Issuing one-time token…" : "Issue first-admin setup token"} <span>→</span></button>
+        </form>
         <a className="text-action" href="/login">Return to sign-in</a>
       </>}
       {status === "ready" && (
