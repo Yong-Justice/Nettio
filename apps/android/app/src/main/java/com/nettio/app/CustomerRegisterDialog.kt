@@ -134,7 +134,7 @@ fun NettioCustomerRegisterDialog(
                                     stage = 1
                                 }
                                 1 -> {
-                                    verificationToken = NettioApi.verifySignupOtp(context, email, code)
+                                    verificationToken = NettioApi.verifySignupOtp(context, email, code, name)
                                     stage = 2
                                 }
                                 else -> {
