@@ -15,11 +15,21 @@ type StaffPayload = {
 
 async function getVerifiedStaffState() {
   const cookie = (await headers()).get("cookie");
-  const apiOrigin = process.env.NETTIO_API_URL?.replace(/\\/$/, "");
-  if (!cookie || !apiOrigin) return null;
+  const configuredApiOrigin = process.env.NETTIO_API_URL?.trim();
+  if (!cookie || !configuredApiOrigin) return null;
+
+  let sessionCheckUrl: URL;
+  try {
+    const apiOrigin = new URL(configuredApiOrigin);
+    const trustedHosts = new Set(["nettio-api-areniq.vercel.app", "nettio-api.vercel.app"]);
+    if (apiOrigin.protocol !== "https:" || !trustedHosts.has(apiOrigin.hostname)) return null;
+    sessionCheckUrl = new URL("/api/v1/admin/me", apiOrigin);
+  } catch {
+    return null;
+  }
 
   try {
-    const response = await fetch(`${apiOrigin}/api/v1/admin/me`, {
+    const response = await fetch(sessionCheckUrl, {
       method: "GET",
       headers: {
         Accept: "application/json",
