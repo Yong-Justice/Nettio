@@ -16,11 +16,11 @@ export function AuthShell({
   return (
     <main className="auth-page">
       <div className="auth-topline">
-        <a className="auth-brand" href="/" aria-label="Nettio">
+        <div className="auth-brand" aria-label="Nettio staff access">
           <span className="auth-brand-mark">n</span>
           <span>nettio</span>
           <small>OPERATIONS</small>
-        </a>
+        </div>
         <span className="auth-region">Cameroon · XAF</span>
       </div>
       <section className="auth-frame">
