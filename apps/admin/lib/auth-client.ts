@@ -3,12 +3,9 @@
 import { createAuthClient } from "better-auth/react";
 import { twoFactorClient } from "better-auth/client/plugins";
 
-const apiBase = process.env.NEXT_PUBLIC_NETTIO_API_URL;
-
 export const authClient = createAuthClient({
-  baseURL: apiBase,
   fetchOptions: {
-    credentials: "include"
+    credentials: "same-origin"
   },
   plugins: [
     twoFactorClient({
