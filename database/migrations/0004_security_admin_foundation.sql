@@ -1,7 +1,8 @@
--- Nettio security and operations foundation (additive)
--- Apply only to the isolated nettio-platform-build Neon branch until production cutover is approved.
+-- Nettio security and operations foundation (additive).
+-- A dedicated least-privilege backend login is provisioned per Neon branch.
+-- The database owner retains schema ownership; the backend role receives explicit grants.
 
-ALTER SCHEMA nettio_auth OWNER TO nettio_backend;
+
 GRANT USAGE, CREATE ON SCHEMA nettio_auth TO nettio_backend;
 GRANT USAGE ON SCHEMA public TO nettio_backend;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO nettio_backend;
