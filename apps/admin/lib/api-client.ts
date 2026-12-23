@@ -1,7 +1,5 @@
 "use client";
 
-const API_BASE = process.env.NEXT_PUBLIC_NETTIO_API_URL ?? "";
-
 export class NettioApiError extends Error {
   status: number;
   code?: string;
@@ -17,17 +15,16 @@ export async function apiRequest<T = unknown>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  if (!API_BASE) throw new NettioApiError("The Nettio API URL is not configured.", 503, "API_URL_MISSING");
   const headers = new Headers(options.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
   if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`, {
+    response = await fetch(`${path.startsWith("/") ? path : `/${path}`}`, {
       ...options,
       headers,
-      credentials: "include",
+      credentials: "same-origin",
       cache: "no-store"
     });
   } catch {
