@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthMessage, AuthShell } from "@/components/auth-shell";
 
-const API = process.env.NEXT_PUBLIC_NETTIO_API_URL ?? "";
 type Status = { data?: { setupRequired?: boolean; setupCompleted?: boolean } };
 
 export default function SetupAdminPage() {
@@ -19,18 +18,29 @@ export default function SetupAdminPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  async function checkSetupStatus() {
+    setStatus("checking");
+    setError("");
+    try {
+      const response = await fetch("/api/v1/admin/bootstrap/status", {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { Accept: "application/json" }
+      });
+      const value = await response.json().catch(() => ({})) as Status;
+      if (!response.ok) {
+        setStatus("unavailable");
+        return;
+      }
+      if (value.data?.setupCompleted) setStatus("completed");
+      else setStatus(value.data?.setupRequired ? "ready" : "not-issued");
+    } catch {
+      setStatus("unavailable");
+    }
+  }
+
   useEffect(() => {
-    let active = true;
-    fetch(`${API}/api/v1/admin/bootstrap/status`, { credentials: "include", cache: "no-store" })
-      .then((r) => r.json().then((value) => ({ ok: r.ok, value })))
-      .then(({ ok, value }: { ok: boolean; value: Status }) => {
-        if (!active) return;
-        if (!ok) setStatus("unavailable");
-        else if (value.data?.setupCompleted) setStatus("completed");
-        else setStatus(value.data?.setupRequired ? "ready" : "not-issued");
-      })
-      .catch(() => active && setStatus("unavailable"));
-    return () => { active = false; };
+    void checkSetupStatus();
   }, []);
 
   async function issueSetupToken() {
@@ -42,7 +52,7 @@ export default function SetupAdminPage() {
     }
     setBusy(true);
     try {
-      const response = await fetch(`${API}/api/v1/admin/bootstrap/issue`, {
+      const response = await fetch("/api/v1/admin/bootstrap/issue", {
         method: "POST",
         credentials: "include",
         headers: {
@@ -100,7 +110,10 @@ export default function SetupAdminPage() {
       footer="The setup link is single-use and expires"
     >
       {status === "checking" && <AuthMessage kind="info">Checking whether initial setup has been issued…</AuthMessage>}
-      {status === "unavailable" && <AuthMessage>The setup service is temporarily unavailable. Try again later.</AuthMessage>}
+      {status === "unavailable" && <>
+        <AuthMessage>The setup service could not verify the administrator database. Check your connection and try again.</AuthMessage>
+        <button className="text-action" type="button" onClick={() => void checkSetupStatus()}>Check setup status again</button>
+      </>}
       {status === "completed" && <>
         <AuthMessage kind="success">Initial administrator setup has already been completed.</AuthMessage>
         <a className="auth-submit as-link" href="/login">Go to staff sign-in <span>→</span></a>
