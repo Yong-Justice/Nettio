@@ -158,12 +158,12 @@ export async function customerRegister(input: {
   try {
     await client.query("begin");
     const proof=await client.query(
-      `select id,email from nettio_auth.customer_email_proofs
+      `select id,email,neon_auth_user_id from nettio_auth.customer_email_proofs
         where proof_hash=$1 and purpose='signup' and consumed_at is null and expires_at>now()
         for update`,
       [proofHash]
     );
-    if(proof.rowCount!==1||proof.rows[0].email!==email) {
+    if(proof.rowCount!==1||proof.rows[0].email!==email||!proof.rows[0].neon_auth_user_id) {
       await client.query("rollback");
       throw new Error("Email verification is missing or has expired. Verify your email again.");
     }
@@ -178,10 +178,10 @@ export async function customerRegister(input: {
       throw new Error("An account already exists with this email address or phone number.");
     }
     const created=await client.query(
-      `insert into public.users(email,email_verified_at,phone,full_name,city,account_status,locale)
-       values($1,now(),$2,$3,$4,'active',$5)
+      `insert into public.users(email,email_verified_at,neon_auth_user_id,phone,full_name,city,account_status,locale)
+       values($1,now(),$2,$3,$4,$5,'active',$6)
        returning id,email,phone,full_name,city,locale`,
-      [email,phone,fullName,city,input.locale==="fr"?"fr":"en"]
+      [email,proof.rows[0].neon_auth_user_id,phone,fullName,city,input.locale==="fr"?"fr":"en"]
     );
     const user=created.rows[0];
     await client.query(
@@ -395,104 +395,128 @@ export async function verifyPhoneOtp(phoneInput:string,purpose:string,code:strin
 }
 
 
+async function neonManagedAuthPost(path:string,payload:Record<string,string>) {
+  const base=(process.env.NEON_AUTH_BASE_URL??"").trim().replace(/\/$/,"");
+  if(!base||!base.startsWith("https://")) {
+    throw new Error("Nettio email verification is unavailable. Neon Auth is not configured.");
+  }
+  let response:Response;
+  try {
+    response=await fetch(`${base}/${path}`,{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Accept":"application/json"},
+      body:JSON.stringify(payload),
+      cache:"no-store"
+    });
+  } catch {
+    throw new Error("Nettio could not reach the email verification service. Please try again.");
+  }
+  const body=await response.json().catch(()=>({})) as Record<string,any>;
+  if(!response.ok||body.error) {
+    const code=String(body.code??body.error?.code??"");
+    if(code.includes("TOO_MANY")||response.status===429) {
+      throw new Error("Too many verification attempts. Request a new code later.");
+    }
+    throw new Error("The verification code is invalid, expired, or could not be sent. Please try again.");
+  }
+  return body;
+}
+
+async function enforceEmailOtpRequestLimit(email:string,purpose:string) {
+  const result=await getServerPool().query(
+    `select count(*)::int as count
+       from nettio_auth.customer_auth_events
+      where lower(email)=lower($1)
+        and event_type='email_otp_request'
+        and reason_code=$2
+        and created_at>now()-interval '15 minutes'`,
+    [email,purpose]
+  );
+  if(Number(result.rows[0]?.count??0)>=3) {
+    throw new Error("Too many verification requests. Try again later.");
+  }
+}
+
 export async function requestEmailOtp(emailInput:string,purpose:string) {
   const email=emailInput.trim().toLowerCase();
   if(!EMAIL_RE.test(email)||email.length>254)throw new Error("Enter a valid email address.");
   if(purpose!=="signup"&&purpose!=="password_reset")throw new Error("Unsupported verification purpose.");
 
-  const apiKey=process.env.RESEND_API_KEY;
-  const from=process.env.RESEND_FROM_EMAIL;
-  if(!apiKey||!from)throw new Error("Email verification is not configured. Nettio needs a verified sender and email provider.");
-
+  await enforceEmailOtpRequestLimit(email,purpose);
   const pool=getServerPool();
   if(purpose==="signup") {
     const existing=await pool.query("select 1 from public.users where lower(email)=$1 limit 1",[email]);
     if(existing.rowCount)throw new Error("An account already exists for this email address. Please sign in.");
+    // Managed Better Auth owns the OTP generation, expiry, verification attempts and delivery.
+    await neonManagedAuthPost("email-otp/send-verification-otp",{email,type:"sign-in"});
+  } else {
+    // Better Auth deliberately returns a non-enumerating response for unknown emails.
+    await neonManagedAuthPost("email-otp/send-verification-otp",{email,type:"forget-password"});
   }
-  const recent=await pool.query(
-    `select count(*)::int as count from nettio_auth.customer_email_otp_challenges
-      where lower(email)=$1 and purpose=$2 and created_at>now()-interval '15 minutes'`,
+  await pool.query(
+    `insert into nettio_auth.customer_auth_events(email,event_type,outcome,reason_code)
+     values($1,'email_otp_request','success',$2)`,
     [email,purpose]
   );
-  if(recent.rows[0].count>=3)throw new Error("Too many verification requests. Try again later.");
-
-  const code=String(randomInt(100000,1000000));
-  const otpHash=createHmac("sha256",deriveKey("nettio-customer-email-otp-v1"))
-    .update(`${email}|${purpose}|${code}`).digest("hex");
-  const row=await pool.query(
-    `insert into nettio_auth.customer_email_otp_challenges(email,purpose,otp_hash,expires_at)
-     values($1,$2,$3,now()+interval '5 minutes') returning id`,
-    [email,purpose,otpHash]
-  );
-  const html=`<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#172b24">
-    <div style="font-size:22px;font-weight:700;color:#137653">Nettio</div>
-    <h2 style="margin:24px 0 8px">Verify your email address</h2>
-    <p>Use this code to continue creating your Nettio account.</p>
-    <div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:16px 0">${code}</div>
-    <p>This code expires in 5 minutes. Never share it with anyone.</p>
-    <p style="color:#718078;font-size:12px">If you did not request this code, you can ignore this email.</p>
-  </div>`;
-  try {
-    const response=await fetch("https://api.resend.com/emails",{
-      method:"POST",
-      headers:{"Authorization":`Bearer ${apiKey}`,"Content-Type":"application/json"},
-      body:JSON.stringify({
-        from,to:[email],subject:"Your Nettio verification code",html,
-        text:`Your Nettio verification code is ${code}. It expires in 5 minutes. Do not share this code.`
-      })
-    });
-    if(!response.ok)throw new Error("The email provider rejected the delivery request.");
-    await pool.query("update nettio_auth.customer_email_otp_challenges set status='sent',sent_at=now() where id=$1",[row.rows[0].id]);
-  } catch {
-    await pool.query("update nettio_auth.customer_email_otp_challenges set status='failed' where id=$1",[row.rows[0].id]);
-    throw new Error("We could not send the verification email. Please try again later.");
-  }
-  return {email,expiresInSeconds:300};
+  return {email,expiresInSeconds:300,provider:"Neon Managed Auth"};
 }
 
-export async function verifyEmailOtp(emailInput:string,purpose:string,code:string) {
+export async function verifyEmailOtp(emailInput:string,purpose:string,code:string,fullNameInput?:string) {
   const email=emailInput.trim().toLowerCase();
-  if(!EMAIL_RE.test(email)||!/^[0-9]{6}$/.test(code.trim()))throw new Error("Invalid verification code.");
-  const client=await getServerPool().connect();
-  try {
-    await client.query("begin");
-    const result=await client.query(
-      `select id,otp_hash,attempts,expires_at from nettio_auth.customer_email_otp_challenges
-        where lower(email)=$1 and purpose=$2 and status='sent' and expires_at>now()
-        order by created_at desc limit 1 for update`,
-      [email,purpose]
-    );
-    if(result.rowCount!==1){await client.query("rollback");throw new Error("The verification code is invalid or expired.");}
-    const row=result.rows[0];
-    if(row.attempts>=5){
-      await client.query("update nettio_auth.customer_email_otp_challenges set status='locked' where id=$1",[row.id]);
-      await client.query("commit");
-      throw new Error("Too many incorrect codes. Request a new verification code.");
-    }
-    const expected=createHmac("sha256",deriveKey("nettio-customer-email-otp-v1"))
-      .update(`${email}|${purpose}|${code.trim()}`).digest();
-    const supplied=Buffer.from(row.otp_hash,"hex");
-    if(!safeEqual(expected,supplied)){
-      await client.query(
-        "update nettio_auth.customer_email_otp_challenges set attempts=attempts+1,status=case when attempts+1>=5 then 'locked' else status end where id=$1",
-        [row.id]
-      );
-      await client.query("commit");
-      throw new Error("The verification code is incorrect.");
-    }
-    await client.query("update nettio_auth.customer_email_otp_challenges set status='verified',verified_at=now() where id=$1",[row.id]);
-    const proof=randomBytes(32).toString("base64url");
-    await client.query(
-      `insert into nettio_auth.customer_email_proofs(email,proof_hash,purpose,expires_at)
-       values($1,$2,$3,now()+interval '10 minutes')`,
-      [email,sha256(proof),purpose]
-    );
-    await client.query("commit");
-    return {verificationToken:proof,expiresInSeconds:600};
-  } catch(error){await client.query("rollback").catch(()=>undefined);throw error;}
-  finally{client.release();}
-}
+  const otp=code.trim();
+  if(!EMAIL_RE.test(email)||!/^[0-9]{6}$/.test(otp))throw new Error("Invalid verification code.");
+  if(purpose!=="signup"&&purpose!=="password_reset")throw new Error("Unsupported verification purpose.");
 
+  let neonUserId:string|null=null;
+  if(purpose==="signup") {
+    const name=(fullNameInput??"").trim();
+    if(name.length<2||name.length>120)throw new Error("Enter your full name again to verify your account.");
+    const result=await neonManagedAuthPost("sign-in/email-otp",{email,otp,name});
+    const user=result.user??result.data?.user;
+    neonUserId=typeof user?.id==="string"?user.id:null;
+    if(!neonUserId) {
+      const found=await getServerPool().query(
+        `select id from neon_auth."user"
+          where lower(email)=lower($1) and "emailVerified"=true
+          limit 1`,
+        [email]
+      );
+      neonUserId=found.rows[0]?.id??null;
+    }
+    if(!neonUserId)throw new Error("Neon confirmed the code but did not return a usable account identity. Please request a new code.");
+  } else {
+    const resetUser=await getServerPool().query(
+      "select id from public.users where lower(email)=$1 and email_verified_at is not null limit 1",
+      [email]
+    );
+    if(resetUser.rowCount!==1) {
+      // Same outward response for unknown users; don't disclose whether an account exists.
+      await neonManagedAuthPost("email-otp/check-verification-otp",{email,type:"forget-password",otp});
+      throw new Error("The verification code is invalid or expired.");
+    }
+    await neonManagedAuthPost("email-otp/check-verification-otp",{email,type:"forget-password",otp});
+    const linked=await getServerPool().query(
+      `select id from neon_auth."user"
+        where lower(email)=lower($1) and "emailVerified"=true
+        limit 1`,
+      [email]
+    );
+    neonUserId=linked.rows[0]?.id??null;
+  }
+
+  const proof=randomBytes(32).toString("base64url");
+  await getServerPool().query(
+    `insert into nettio_auth.customer_email_proofs(email,neon_auth_user_id,proof_hash,purpose,expires_at)
+     values($1,$2,$3,$4,now()+interval '10 minutes')`,
+    [email,neonUserId,sha256(proof),purpose]
+  );
+  await getServerPool().query(
+    `insert into nettio_auth.customer_auth_events(email,event_type,outcome,reason_code)
+     values($1,'email_otp_verify','success',$2)`,
+    [email,purpose]
+  );
+  return {verificationToken:proof,expiresInSeconds:600};
+}
 
 export async function resetCustomerPassword(emailInput:string,password:string,verificationToken:string) {
   const email=emailInput.trim().toLowerCase();
