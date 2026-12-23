@@ -54,7 +54,7 @@ export default function SetupAdminPage() {
     try {
       const response = await fetch("/api/v1/admin/bootstrap/issue", {
         method: "POST",
-        credentials: "include",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
           "X-Nettio-Bootstrap-Issuer": issuerSecret.trim()
@@ -86,7 +86,7 @@ export default function SetupAdminPage() {
     if (password !== confirm) { setError("The passwords do not match."); return; }
     setBusy(true);
     try {
-      const response = await fetch(`${API}/api/auth/sign-up/email`, {
+      const response = await fetch("/api/auth/sign-up/email", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", "X-Nettio-Access-Token": token.trim() },
